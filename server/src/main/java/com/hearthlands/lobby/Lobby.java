@@ -99,7 +99,8 @@ public class Lobby {
             }
             default -> {
                 Table table = roomOf.get(conn);
-                if (table == null) conn.send("{\"t\":\"error\",\"code\":\"no_room\"}");
+                // Not at a table (yet): the page joins again rather than treating it as a lost room.
+                if (table == null) Room.error(conn, "not_joined");
                 else if (type.equals("leave")) {
                     table.leave(conn);
                     roomOf.remove(conn);

@@ -58,8 +58,8 @@ jobs are green (`autoDeployTrigger: checksPass`); on a red job the running versi
 middle of a game loses that game.
 
 **Quick multiplayer check** against any server (needs Node 22+): the script acts as 3 browsers that create
-a room, join it, chat, start, play the whole setup round, roll the dice, then drop the connection and
-rejoin.
+a room, join it, chat, start, play the whole setup round, roll the dice, drop a connection and rejoin, open
+a seat in a second tab, then the host removes a player and the game plays on through their turn.
 
 ```bash
 node scripts/smoke-multiplayer.mjs https://your-app.onrender.com      # add a player count at the end, e.g. 6
@@ -228,6 +228,19 @@ When a card or situation needs a player's choice (discarding, Spy, Wedding, a kn
 pillaged…), that player has a time limit (90 seconds by default, set in the lobby). When it runs out, or
 the player has been offline for more than 15 seconds, the server picks for them so the table never gets
 stuck.
+
+Connections: a seat belongs to a token kept in the browser, so a reload, a dropped network or a phone that
+slept puts the player back in the same seat. The page pings every 20 seconds, reconnects when the server
+goes quiet for 45 seconds, and checks the link at once when the tab comes back or the network returns
+(phones often keep a dead socket that still says open). Opening the same seat in a second tab or device
+moves it there; the first page says so and offers "Play here" instead of fighting for the seat. When the
+table is gone (the server restarted without saved rooms), the page goes back home and says why.
+
+While a player is away on their own turn the table waits for them, and the status bar says so. The host
+can remove a player at any time: in the lobby the seat just goes; in a game the seat stays (pieces and
+cards remain on the board), the server rolls, ends the turn and makes every choice for it, and that seat
+can no longer win. A removed player's link no longer gets them back in. A host who has been offline for
+30 seconds hands the room to the first player still connected.
 
 ### Where the game still differs from the original rules
 

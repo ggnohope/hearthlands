@@ -193,7 +193,7 @@ export interface GameJ {
   legal?: LegalJ;
 }
 
-export interface SeatJ { name: string; color: string; online: boolean }
+export interface SeatJ { name: string; color: string; online: boolean; /** Taken out of the game by the host; the server plays the seat. */ out?: boolean }
 export interface RoomJ {
   code: string;
   host: number;

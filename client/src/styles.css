@@ -125,7 +125,16 @@ input, select {
 .room-card h2 small { color: var(--ink-soft); font-weight: 600; font-size: 14px; }
 .seats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .seats li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--paper-hi); border-radius: 12px; border-left: 6px solid var(--pc); font-weight: 600; }
-.seats li.away { opacity: 0.5; }
+.seats li.away > :not(.seat-kick) { opacity: 0.5; }
+.seats .seat-kick { margin-left: auto; }
+.banner.replaced { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.banner.replaced .mini { background: var(--paper-hi); color: var(--ink); }
+.player.out { opacity: 0.6; }
+.player-head .offline.out { background: var(--ink-soft, #6b6257); }
+/* Beats the themed .icon-btn padding, which would squeeze the icon out of a 28px button. */
+:root[data-theme] .player-head .kick-btn { width: 28px; height: 28px; min-height: 0; padding: 0; justify-content: center; flex: none; }
+.player-head .kick-btn svg { flex: none; }
+.pchip.out { opacity: 0.45; }
 .seats em { font-style: normal; font-size: 12px; color: var(--ink-soft); font-weight: 500; }
 .swatches { display: flex; gap: 8px; flex-wrap: wrap; }
 .swatch { width: 32px; height: 32px; padding: 0; border-radius: 50%; }

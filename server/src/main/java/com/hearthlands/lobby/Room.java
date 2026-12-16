@@ -29,12 +29,16 @@ public final class Room implements Table {
     private static final long DAY = 24 * 3600_000L;
     /** A player who has been disconnected this long gets their choices made for them. */
     private static final long AWAY_GRACE_MS = 15_000;
+    /** A host who has been disconnected this long hands the room to the first player still here. */
+    static final long HOST_GRACE_MS = 30_000;
 
     static final class Seat {
         String name, color;
         final String token;
         Connection conn;
         long offlineSince = System.currentTimeMillis();
+        /** Removed from a game in progress by the host: the seat stays, the server plays it. */
+        boolean out;
 
         Seat(String name, String color, String token) {
             this.name = name;
@@ -80,6 +84,9 @@ public final class Room implements Table {
 
     synchronized boolean idle() { return seats.stream().noneMatch(Seat::online); }
 
+    /** The game in progress, or null; for tests in this package. */
+    synchronized Game game() { return game; }
+
     /** How long an idle room is kept: short for lobbies and finished games, longer for games in progress. */
     synchronized long ttl() { return game == null || game.winner >= 0 ? DAY : 7 * DAY; }
 
@@ -110,11 +117,23 @@ public final class Room implements Table {
                 if (host == idx) host = 0;
                 else if (host > idx) host--;
             }
+            case "kick" -> {
+                Seat s = byToken((String) e.get("token"));
+                s.out = true;
+                game.retire(seats.indexOf(s));
+            }
+            case "host" -> host = seats.indexOf(byToken((String) e.get("token")));
             case "color" -> byToken((String) e.get("token")).color = (String) e.get("color");
             case "rename" -> byToken((String) e.get("token")).name = (String) e.get("name");
             case "settings" -> settings = Settings.fromJson((Map<String, Object>) e.get("settings"));
             case "start" -> game = new Game(settings, seats.size(), ((Number) e.get("seed")).longValue());
-            case "restart" -> game = null;
+            case "restart" -> {
+                game = null;
+                // Players taken out of the last game are not part of the next one.
+                Seat h = seats.get(host);
+                seats.removeIf(s -> s.out);
+                host = Math.max(0, seats.indexOf(h));
+            }
             case "act" -> game.act(((Number) e.get("seat")).intValue(), (Map<String, Object>) e.get("a"));
             case "chat" -> {
                 chat.add(Map.of("id", ++chatSeq, "seat", ((Number) e.get("seat")).intValue(), "text", e.get("text")));
@@ -134,6 +153,7 @@ public final class Room implements Table {
     synchronized void join(Connection conn, String name, String token) {
         lastActive = System.currentTimeMillis();
         Seat seat = token == null ? null : seats.stream().filter(s -> s.token.equals(token)).findFirst().orElse(null);
+        if (seat != null && seat.out) { error(conn, "kicked"); return; }
         if (seat == null) {
             if (game != null) { error(conn, "game_started"); return; }
             if (seats.size() >= MAX_SEATS) { error(conn, "room_full"); return; }
@@ -142,6 +162,9 @@ public final class Room implements Table {
             commit(event("join", "name", cleanName(name, seats.size()), "color", color, "token", newToken));
             seat = byToken(newToken);
         } else if (seat.conn != null && seat.conn != conn) {
+            // The same seat opened somewhere else (another tab or device): tell the old page, so it
+            // stops reconnecting and taking the seat back.
+            seat.conn.send("{\"t\":\"replaced\"}");
             seat.conn.close();
         }
         seat.conn = conn;
@@ -174,7 +197,7 @@ public final class Room implements Table {
     public synchronized void handle(Connection conn, Map<String, Object> msg) {
         lastActive = System.currentTimeMillis();
         Seat s = seatOf(conn);
-        if (s == null) { error(conn, "no_room"); return; }
+        if (s == null) { error(conn, "not_joined"); return; }
         int idx = seats.indexOf(s);
         boolean isHost = idx == host;
         switch (String.valueOf(msg.get("t"))) {
@@ -219,6 +242,12 @@ public final class Room implements Table {
                 if (text.length() > 240) text = text.substring(0, 240);
                 commit(event("chat", "seat", idx, "text", text));
             }
+            case "kick" -> {
+                if (!isHost) { error(conn, "host_only"); return; }
+                int target = msg.get("seat") instanceof Number n ? n.intValue() : -1;
+                if (target < 0 || target >= seats.size() || target == idx || seats.get(target).out) { error(conn, "bad_param"); return; }
+                kick(seats.get(target));
+            }
             case "leave" -> { leave(conn); return; }
             default -> { return; }
         }
@@ -226,14 +255,31 @@ public final class Room implements Table {
     }
 
     /**
-     * Called every second: makes overdue choices (and those of players who are away) for them,
-     * logged like any other action so a restart replays them.
+     * The host takes a player off the table. In the lobby the seat simply goes; in a game the seat
+     * stays (its pieces and cards are part of the board) and the server plays it from then on.
+     * Either way the player's page is told, and their token no longer gets them back in.
+     */
+    private void kick(Seat target) {
+        Connection c = target.conn;
+        target.conn = null;
+        if (game == null) commit(event("leave", "token", target.token));
+        else commit(event("kick", "token", target.token));
+        if (c != null) c.send("{\"t\":\"kicked\"}");
+    }
+
+    /**
+     * Called every second: hands the room on when the host is gone, plays the turns and choices of
+     * players taken out of the game, and makes overdue choices (and those of players who are away).
+     * Every move is logged like any other action, so a restart replays it.
      */
     synchronized void tick(long now) {
-        if (game == null || game.winner >= 0 || game.pending.isEmpty()) {
+        if (moveHost(now)) broadcast();
+        if (game == null || game.winner >= 0) {
             taskSeen.clear();
             return;
         }
+        // Nobody left to watch: wait rather than play a table of empty seats.
+        if (seats.stream().noneMatch(s -> s.online() && !s.out)) return;
         taskSeen.keySet().removeIf(t -> game.pending.stream().noneMatch(p -> p == t));
         int group = game.activeGroup();
         for (Game.Task t : List.copyOf(game.pending)) {
@@ -242,15 +288,37 @@ public final class Room implements Table {
             Seat s = seats.get(t.player);
             boolean away = !s.online() && now - s.offlineSince > AWAY_GRACE_MS;
             boolean late = game.s.taskTimeout > 0 && now - seen > game.s.taskTimeout * 1000L;
-            if (!away && !late) continue;
-            try {
-                commit(event("act", "seat", t.player, "a", game.autoAction(t, autoRng), "auto", true));
-            } catch (RuntimeException e) {
-                log.warn("Automatic choice failed in room {}: {}", code, e.toString());
-            }
-            broadcast();
+            if (!s.out && !away && !late) continue;
+            autoAct(t.player, game.autoAction(t, autoRng));
             return;
         }
+        if (game.pending.isEmpty() && seats.get(game.turnHolder()).out) {
+            Map<String, Object> a = game.autoTurn(autoRng);
+            if (a != null) autoAct(game.turnHolder(), a);
+        }
+    }
+
+    private void autoAct(int seat, Map<String, Object> a) {
+        try {
+            commit(event("act", "seat", seat, "a", a, "auto", true));
+        } catch (RuntimeException e) {
+            log.warn("Automatic move failed in room {}: {}", code, e.toString());
+        }
+        broadcast();
+    }
+
+    /** When the host has been away for a while (or was taken out), the first player still here becomes host. */
+    private boolean moveHost(long now) {
+        if (seats.isEmpty()) return false;
+        Seat h = seats.get(host);
+        if (!h.out && (h.online() || now - h.offlineSince < HOST_GRACE_MS)) return false;
+        for (Seat s : seats) {
+            if (s != h && s.online() && !s.out) {
+                commit(event("host", "token", s.token));
+                return true;
+            }
+        }
+        return false;
     }
 
     private void broadcast() {
@@ -262,7 +330,7 @@ public final class Room implements Table {
 
     private Map<String, Object> state(int seat) {
         List<Object> list = new ArrayList<>();
-        for (Seat s : seats) list.add(Map.of("name", s.name, "color", s.color, "online", s.online()));
+        for (Seat s : seats) list.add(Map.of("name", s.name, "color", s.color, "online", s.online(), "out", s.out));
         Map<String, Object> room = new LinkedHashMap<>();
         room.put("code", code);
         room.put("host", host);

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { errorText, t, useLang } from '../shared/i18n';
 import TooltipHost from '../shared/Tooltip';
-import { useStore } from '../shared/net';
+import { playHere, useStore } from '../shared/net';
 import { DEFAULT_THEME, resolveTheme, setTheme, usePreferredTheme, useTheme } from '../theme';
 import Home from '../features/home/Home';
 import Lobby from '../features/lobby/Lobby';
@@ -13,7 +13,7 @@ import { GUIDE_CODES } from '../features/tutorial/codes';
 export default function App() {
   useLang();
   const theme = useTheme();
-  const { connected, state, error } = useStore();
+  const { connected, state, error, replaced } = useStore();
   const [toast, setToast] = useState<string | null>(null);
   // Pages before joining a table: home, the lesson menu (optionally opened on one mode) or the rules book.
   const [page, setPage] = useState<{ at: 'home' | 'learn' | 'rules'; mode?: string }>(() => ({ at: /^#[a-zA-Z]+$/.test(location.hash) && !location.search.includes('room') ? 'rules' : 'home' }));
@@ -42,7 +42,12 @@ export default function App() {
           : <Home connected={connected} onLearn={() => setPage({ at: 'learn' })} onRules={() => setPage({ at: 'rules' })} />
         ) : !state.room.started ? <Lobby state={state} /> : <GameScreen state={state} />}
       </div>
-      {state && !connected && <div className="banner">{t('ui.reconnecting')}</div>}
+      {replaced ? (
+        <div className="banner replaced" role="alert">
+          <span>{t('ui.replaced')}</span>
+          <button className="mini" onClick={playHere}>{t('ui.playHere')}</button>
+        </div>
+      ) : state && !connected && <div className="banner">{t('ui.reconnecting')}</div>}
       {toast && <div className="toast" role="alert">{toast}</div>}
       <TooltipHost />
     </>

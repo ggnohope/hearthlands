@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Multiplayer smoke test against a running server, local or deployed.
 // Plays like N browsers: create a room, join, chat, start, finish the setup phase,
-// roll once, then drop one player and reconnect them with their token.
+// roll once, drop one player and reconnect them with their token, open that seat in a second
+// tab, then the host removes a player and the game plays on through their turn.
 //
 //   node scripts/smoke-multiplayer.mjs https://your-app.onrender.com [players=3]
 //
@@ -52,6 +53,21 @@ class Client {
       const timer = setTimeout(() => reject(new Error(`${this.name}: timed out waiting for ${what}`)), TIMEOUT_MS);
       this.waiters.push((msg) => {
         const ok = msg.t === 'state' && pred(msg);
+        if (ok) {
+          clearTimeout(timer);
+          resolve(msg);
+        }
+        return ok;
+      });
+    });
+  }
+
+  /** Resolves on the first message (of any kind) that makes pred true. */
+  next(pred, what) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${this.name}: timed out waiting for ${what}`)), TIMEOUT_MS);
+      this.waiters.push((msg) => {
+        const ok = pred(msg);
         if (ok) {
           clearTimeout(timer);
           resolve(msg);
@@ -137,10 +153,75 @@ async function main() {
   await g.until((s) => s.game && s.you === seat, 'rejoin into the same seat');
   await host.until((s) => s.room.seats[seat].online === true, 'online mark');
 
-  const rtts = await Promise.all(clients.map((c) => c.ping()));
+  step('the same seat opened in a second tab: the first tab is told and let go');
+  const tab2 = new Client(`${g.name}-tab2`);
+  await tab2.open();
+  const replaced = g.next((m) => m.t === 'replaced', 'replaced notice');
+  const closed = new Promise((resolve) => g.ws.addEventListener('close', resolve));
+  tab2.send({ t: 'join', code, token: g.token });
+  await tab2.until((s) => s.game && s.you === seat, 'second tab in the seat');
+  await replaced;
+  await closed;
+  clients[clients.indexOf(g)] = tab2;
+
+  step('host removes a player; their page is told and their token no longer gets in');
+  const victim = clients[clients.length - 1];
+  const vSeat = victim.state.you;
+  const kicked = victim.next((m) => m.t === 'kicked', 'kicked notice');
+  host.send({ t: 'kick', seat: vSeat });
+  await kicked;
+  await host.until((s) => s.room.seats[vSeat].out === true, 'seat marked out');
+  const back = new Client('Smoke-back');
+  await back.open();
+  const refused = back.next((m) => m.t === 'error' && m.code === 'kicked', 'rejoin refused');
+  back.send({ t: 'join', code, token: victim.token });
+  await refused;
+  back.ws.close();
+
+  step('the game plays on: the removed seat\'s turn passes by itself');
+  const active = clients.filter((c) => c !== victim);
+  const seatOf = (n) => active.find((c) => c.state.you === n);
+  let theirTurn = false;
+  for (let moves = 0; ; moves++) {
+    if (moves > 200) throw new Error('the removed seat\'s turn never passed');
+    const gs = host.state.game;
+    const turn = gs.turn;
+    const holder = turn.phase === 'specialBuild' ? turn.sbCurrent : turn.current;
+    // Their own turn (roll and main phase, whatever it sets off), not just a special build pass.
+    if (holder === vSeat && (turn.phase === 'roll' || turn.phase === 'main')) theirTurn = true;
+    else if (theirTurn && holder !== vSeat) break;
+    const before = JSON.stringify([turn, gs.pending]);
+    const task = gs.pending.find((p) => p.active && p.player !== vSeat);
+    if (task) {
+      const me = seatOf(task.player);
+      if (task.type === 'robber') {
+        const legal = me.state.game.legal;
+        const hex = legal.robberHexes[0];
+        me.send({ t: 'act', a: { type: 'robber', hex, victim: legal.victims[String(hex)]?.[0] } });
+      } else if (task.type === 'discard') {
+        const cards = {};
+        let left = task.count;
+        for (const [r, n] of Object.entries(me.state.game.me.hand)) {
+          const k = Math.min(n, left);
+          if (k > 0) cards[r] = k;
+          left -= k;
+        }
+        me.send({ t: 'act', a: { type: 'discard', cards } });
+      } else throw new Error(`unexpected task ${task.type}`);
+    } else if (holder !== vSeat) {
+      const me = seatOf(holder);
+      me.send({ t: 'act', a: { type: turn.phase === 'roll' ? 'roll' : turn.phase === 'main' ? 'endTurn' : 'sbPass' } });
+    }
+    // The removed seat is played by the server; everyone else waits for the next change.
+    await host.until((s) => JSON.stringify([s.game.turn, s.game.pending]) !== before, 'the game to move on');
+  }
+  if (!host.state.game.log.some((e) => e.k === 'left')) throw new Error('no log line for the removed player');
+
+  const rtts = await Promise.all(active.map((c) => c.ping()));
   console.log(`  round trip ms: ${rtts.map((r) => r.toFixed(0)).join(', ')}`);
 
-  clients.forEach((c) => c.ws.close());
+  active.forEach((c) => c.ws.close());
+  victim.ws.close();
   console.log(`PASS in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
 }
 

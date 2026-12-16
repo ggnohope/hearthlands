@@ -4,15 +4,16 @@
 // One browser tab plays a seat; the other seats are bots over WebSocket. Along the way it exercises
 // the rules reference, layout customization (drag and drop on desktop, board resize, tray, pins and
 // the folded hand on phones), the robber/pirate choice (through the pirate lesson), a built bridge
-// (through the rivers lesson) and checks that nothing scrolls sideways and that the page logs no
-// errors. Screenshots go to the output folder.
+// (through the rivers lesson), dropped and dead sockets, a second tab, removing players and a table
+// that is gone, and checks that nothing scrolls sideways and that the page logs no errors.
+// Screenshots go to the output folder.
 //
 //   1. Start the server:      cd server && ./mvnw spring-boot:run
 //   2. Start the dev client:  cd client && npm run dev
 //   3. Install Playwright once, without touching package.json:
 //        cd client && npm i --no-save playwright && npx playwright install chromium
 //   4. node scripts/ui-check.mjs [client=http://localhost:5173] [out=<tmp>/hearthlands-ui-check]
-//      ONLY=home,base,ck-sea,six,pirate,bridge runs a subset; a failed step leaves a FAILED-*.png screenshot.
+//      ONLY=home,base,ck-sea,six,pirate,bridge,connection runs a subset; a failed step leaves a FAILED-*.png screenshot.
 //
 // Needs Node 22+ (global WebSocket). Exits 1 if any check failed; every failure is listed at the end.
 
@@ -85,6 +86,7 @@ class Bot {
       this.ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data);
         if (msg.t === 'state') this.state = msg;
+        if (msg.t === 'kicked') this.kicked = true;
       };
     });
   }
@@ -521,9 +523,137 @@ async function checkBridge(browser, view, lang) {
   await page.context().close();
 }
 
+// ---------------------------------------------------------------------------------- connection
+
+const sockState = (page) => page.evaluate(() => window.__hl.ws?.readyState);
+
+/** Plays a bot's turn plainly: roll, let the short task timer settle any choices, end the turn. */
+async function botTurn(page, bot) {
+  const seat = bot.state.you;
+  await until(async () => (await tabState(page)).game.turn.current === seat, `${bot.name}'s turn`);
+  if ((await tabState(page)).game.turn.phase === 'roll') bot.send({ t: 'act', a: { type: 'roll' } });
+  await until(async () => { const g = (await tabState(page)).game; return g.turn.phase === 'main' && !g.pending.length; }, `${bot.name} rolled`, 20000);
+  bot.send({ t: 'act', a: { type: 'endTurn' } });
+  await until(async () => (await tabState(page)).game.turn.current !== seat, `${bot.name} ended the turn`);
+}
+
+// Flaky links, a second tab, removing players, and a table that is gone.
+async function checkConnection(browser) {
+  // The lobby: the host removes a player who joined.
+  console.log('\nConnection: lobby (vi)');
+  {
+    const page = await newTab(browser, 'desk', 'vi');
+    await page.goto(base + '/');
+    await page.locator('input[name=nickname]').fill('Host');
+    await page.locator('.home-card button.primary').first().click();
+    const code = await until(async () => (await tabState(page))?.room?.code, 'room');
+    const bots = [new Bot('Stays'), new Bot('Goes')];
+    for (const b of bots) { await b.open(); b.send({ t: 'join', code, name: b.name }); }
+    await until(async () => (await tabState(page)).room.seats.length === 3, 'seats');
+    await page.waitForTimeout(200);
+    check(await page.locator('.seat-kick').count() === 2, 'host sees Remove next to the two guests');
+    await shot(page, 'conn-lobby-kick');
+    await page.locator('.seats li', { hasText: 'Goes' }).locator('.seat-kick').click();
+    await until(async () => (await tabState(page)).room.seats.length === 2, 'seat removed').catch((e) => check(false, e.message));
+    await until(() => bots[1].kicked, 'kicked notice').catch(() => {});
+    check(!!bots[1].kicked, 'the removed guest is told');
+    check(bots[0].state.room.seats.every((x) => x.name !== 'Goes'), 'the others see the seat go');
+    bots.forEach((b) => b.ws.close());
+    await page.context().close();
+  }
+
+  // A game: the tab is the host (seat 0) on its own turn.
+  const { page, bots } = await startGame(browser, { label: 'conn', lang: 'vi', players: 3, settings: { theme: 'fantasy' } });
+  const you = (await tabState(page)).you;
+  const code = (await tabState(page)).room.code;
+
+  console.log('\nConnection: a dropped socket');
+  await page.evaluate(() => window.__hl.ws.close());
+  await until(async () => (await sockState(page)) !== 1 || await page.locator('.banner').count() > 0, 'drop noticed', 3000).catch(() => {});
+  await until(async () => (await sockState(page)) === 1 && (await page.locator('.banner').count()) === 0, 'back online', 15000).catch((e) => check(false, e.message));
+  const back = await tabState(page);
+  check(back?.you === you && !!back?.game, 'back in the same seat with the game');
+
+  console.log('\nConnection: a dead socket that still says open, found when the tab comes back');
+  // Pings from this socket no longer reach the server, as when a phone wakes up on a dead link.
+  await page.evaluate(() => { const s = window.__hl.ws; s.send = () => {}; window.__old = s; });
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await until(() => page.evaluate(() => window.__hl.ws !== window.__old && window.__hl.ws.readyState === 1), 'a fresh socket', 10000)
+    .then(() => check(true, 'dead socket replaced within seconds'))
+    .catch((e) => check(false, `dead socket replaced (${e.message})`));
+  await until(async () => (await tabState(page))?.you === you, 'state after the fresh socket').catch((e) => check(false, e.message));
+
+  console.log('\nConnection: the same table opened in a second tab');
+  const tab2 = await page.context().newPage();
+  tab2.errors = [];
+  tab2.on('pageerror', (e) => tab2.errors.push(e.message));
+  await tab2.goto(`${base}/?room=${code}`);
+  await until(() => tab2.evaluate(() => window.__hl.state?.game != null), 'second tab in the game').catch((e) => check(false, e.message));
+  await page.locator('.banner.replaced').waitFor({ timeout: 5000 }).then(() => check(true, 'first tab shows it was replaced'), () => check(false, 'first tab shows it was replaced'));
+  await shot(page, 'conn-replaced');
+  await page.waitForTimeout(3000);
+  check(await tab2.evaluate(() => window.__hl.ws.readyState === 1 && window.__hl.state?.you != null), 'the tabs do not fight over the seat');
+  check(await sockState(page) !== 1, 'the first tab stays disconnected');
+  await page.locator('.banner.replaced button').click();
+  await until(async () => (await sockState(page)) === 1 && (await page.locator('.banner').count()) === 0, 'play here', 10000).catch((e) => check(false, e.message));
+  await tab2.locator('.banner.replaced').waitFor({ timeout: 5000 }).then(() => check(true, 'Play here takes the seat back'), () => check(false, 'Play here takes the seat back'));
+  check(tab2.errors.length === 0, `second tab: no page errors (${tab2.errors.slice(0, 2).join(' | ')})`);
+  await tab2.close();
+
+  console.log('\nConnection: the player whose turn it is drops; the host removes them');
+  const [b1, b2] = bots;
+  const s1 = b1.state.you;
+  b1.ws.close();
+  await until(async () => (await tabState(page)).room.seats[s1].online === false, 'offline mark');
+  // End the tab's turn; the next turn may belong to the other bot first.
+  if ((await tabState(page)).game.turn.current === you) {
+    await tabSend(page, { t: 'act', a: { type: 'endTurn' } });
+    await until(async () => (await tabState(page)).game.turn.current !== you, 'turn passed');
+  }
+  if ((await tabState(page)).game.turn.current === b2.state.you) await botTurn(page, b2);
+  await until(async () => { const g = (await tabState(page)).game; return g.turn.current === s1 && !g.pending.length; }, 'the dropped player\'s turn', 20000);
+  await page.waitForTimeout(300);
+  check((await page.locator('.status-text').textContent()).includes('Bot1'), 'status says whose return it waits for');
+  check(await page.locator('.status .status-btn').isVisible(), 'host gets Remove in the status bar');
+  check(await page.locator(`.player[data-seat="${s1}"] .kick-btn`).isVisible(), 'and on the player card');
+  await shot(page, 'conn-waiting');
+  await page.locator('.status .status-btn').click();
+  check(await page.locator('.modal[role=dialog]').isVisible(), 'removing asks first');
+  await shot(page, 'conn-kick-confirm');
+  await page.locator('.modal .modal-actions button.primary').click();
+  await until(async () => (await tabState(page)).room.seats[s1].out === true, 'seat out').catch((e) => check(false, e.message));
+  await page.waitForTimeout(300);
+  check(await page.locator(`.player[data-seat="${s1}"] .offline.out`).isVisible(), 'their card says they left');
+  await until(async () => (await tabState(page)).game.turn.current !== s1, 'the server plays their turn', 20000)
+    .then(() => check(true, 'the game moves on without them'), (e) => check(false, e.message));
+  if ((await tabState(page)).game.turn.current === b2.state.you) await botTurn(page, b2);
+  await until(async () => (await tabState(page)).game.turn.current === you, 'back to the tab', 30000)
+    .then(() => check(true, 'a full round comes back to the host'), (e) => check(false, e.message));
+  check((await tabState(page)).game.log.some((e) => e.k === 'left'), 'the log says who left');
+
+  // Phone: the same status and dialog fit the screen.
+  await page.setViewportSize(VIEWS.tall);
+  await page.waitForTimeout(400);
+  await noSideScroll(page, 'phone after a removal');
+  await shot(page, 'conn-phone');
+  await page.setViewportSize(VIEWS.desk);
+
+  console.log('\nConnection: the table is gone (as after a server restart)');
+  await tabSend(page, { t: 'join', code: 'ZZZZZ', token: 'none' });
+  await page.locator('.home-card').waitFor({ timeout: 5000 }).then(() => check(true, 'back to the home page'), () => check(false, 'back to the home page'));
+  check(await page.locator('.toast').isVisible(), 'with a message saying why');
+  check(!(await page.evaluate(() => location.search.includes('room'))), 'the address no longer holds the room');
+  check(page.errors.length === 0, `no page errors (${page.errors.slice(0, 2).join(' | ')})`);
+  b2.ws.close();
+  await page.context().close();
+}
+
 // ---------------------------------------------------------------------------------- run
 
-// ONLY=home,base,ck-sea,six,pirate,bridge runs a subset.
+// ONLY=home,base,ck-sea,six,pirate,bridge,connection runs a subset.
 const only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null;
 const want = (name) => !only || only.has(name);
 const browser = await chromium.launch();
@@ -542,6 +672,7 @@ try {
     await checkPirate(browser, 'tall', 'vi');
   }
   if (want('bridge')) await checkBridge(browser, 'tall', 'vi');
+  if (want('connection')) await checkConnection(browser);
 } catch (e) {
   check(false, `run stopped: ${e.message}`);
 } finally {

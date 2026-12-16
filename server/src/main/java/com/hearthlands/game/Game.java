@@ -69,6 +69,8 @@ public class Game {
 
     public final Settings s;
     public final int n;
+    /** Players who left the table (the host removed them): their turns and choices are made for them. */
+    public final boolean[] out;
     public final boolean ck, sea;
     /** Seafarers scenario, or null without Seafarers. */
     public final MapGen.Scenario scen;
@@ -136,6 +138,7 @@ public class Game {
     public Game(Settings settings, int players, long seed) {
         this.s = settings;
         this.n = players;
+        this.out = new boolean[players];
         this.ck = settings.citiesKnights;
         this.sea = settings.seafarers;
         this.scen = sea ? MapGen.scenario(settings.scenario) : null;
@@ -1578,6 +1581,58 @@ public class Game {
     }
 
     /**
+     * Takes a player out of the game. Their pieces and cards stay where they are, their open offers
+     * close, and they can no longer win; the server plays their turns from now on.
+     */
+    public void retire(int seat) {
+        if (out[seat]) return;
+        out[seat] = true;
+        offers.removeIf(o -> o.from == seat);
+        log("left", "player", seat);
+    }
+
+    /** Whose move it is when no choice is pending: the special build player in that phase, else the current player. */
+    public int turnHolder() {
+        return phase.equals("specialBuild") && !sbQueue.isEmpty() ? sbQueue.get(0) : current;
+    }
+
+    /**
+     * The plainest legal move for the turn holder when no choice is pending: place an opening piece,
+     * roll, end the turn or pass the special build. Null when the phase needs no turn action.
+     */
+    public Map<String, Object> autoTurn(Random r) {
+        Map<String, Object> a = new LinkedHashMap<>();
+        switch (phase) {
+            case "setup" -> {
+                a.put("type", "build");
+                if (setupStep.equals("settlement")) {
+                    List<Integer> spots = new ArrayList<>();
+                    for (int v = 0; v < b.vertices.size(); v++) if (setupSpot(v)) spots.add(v);
+                    if (spots.isEmpty()) return null;
+                    a.put("what", setupCity() && setupIdx >= n ? "city" : "settlement");
+                    a.put("vertex", spots.get(r.nextInt(spots.size())));
+                } else {
+                    List<Integer> edges = new ArrayList<>();
+                    for (int e = 0; e < b.edges.size(); e++) {
+                        Board.Edge ed = b.edge(e);
+                        if (eOwner[e] != -1 || (ed.a != setupVertex && ed.b != setupVertex)) continue;
+                        if (b.edgeLand(e) || (sea && b.edgeSea(e) && !b.edgeTouchesHex(e, pirate))) edges.add(e);
+                    }
+                    if (edges.isEmpty()) return null;
+                    int e = edges.get(r.nextInt(edges.size()));
+                    a.put("what", b.edgeLand(e) ? "road" : "ship");
+                    a.put("edge", e);
+                }
+            }
+            case "roll" -> a.put("type", "roll");
+            case "main" -> a.put("type", "endTurn");
+            case "specialBuild" -> a.put("type", "sbPass");
+            default -> { return null; }
+        }
+        return a;
+    }
+
+    /**
      * A legal action that resolves the task, chosen with the given random source. The server uses it
      * for players who are away or out of time; it never touches the game's own random generator.
      */
@@ -2232,7 +2287,7 @@ public class Game {
     public int target(int p) { return s.target() + (oldBoot == p ? 1 : 0); }
 
     private void checkWin(int p) {
-        if (winner >= 0 || phase.equals("setup")) return;
+        if (winner >= 0 || phase.equals("setup") || out[p]) return;
         if (totalVP(p) >= target(p)) {
             winner = p;
             phase = "over";

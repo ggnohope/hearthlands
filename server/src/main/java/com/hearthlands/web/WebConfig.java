@@ -27,11 +27,11 @@ class WebConfig implements WebSocketConfigurer, WebMvcConfigurer {
         registry.addHandler(handler, "/ws").setAllowedOriginPatterns("*");
     }
 
-    /** The client pings every 20 s; a socket silent for 90 s is a phone that went away. */
+    /** The client pings every 20 s; a socket silent for 60 s is a phone that went away (or a dead link). */
     @Bean
     ServletServerContainerFactoryBean webSocketContainer() {
         ServletServerContainerFactoryBean container = new ServletServerContainerFactoryBean();
-        container.setMaxSessionIdleTimeout(90_000L);
+        container.setMaxSessionIdleTimeout(60_000L);
         return container;
     }
 

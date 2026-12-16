@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Res, StateMsg } from '../../shared/types';
 import { t } from '../../shared/i18n';
-import { act } from '../../shared/net';
+import { act, kickPlayer } from '../../shared/net';
 import Board, { type Ghost, type PickKind, type Targets } from './Board';
 import Dock, { type Mode } from './Dock';
 import { usePanels } from './usePanels';
@@ -9,7 +9,7 @@ import { useGameAudio } from './useGameAudio';
 import { FlyLayer, useRollFx } from './RollFx';
 import { SoundToggles } from '../../shared/Prefs';
 import {
-  AlchemistDialog, Chooser, DiscardDialog, FishDialog, GameOver, GiveDialog, OffersPanel, PickDialog, playerOptions,
+  AlchemistDialog, Chooser, DiscardDialog, FishDialog, GameOver, GiveDialog, Modal, OffersPanel, PickDialog, playerOptions,
   TakeDialog, TakeProgressDialog, CaravanBidDialog,
   ProgressDiscardDialog, ProgressPickDialog, resOptions, TradeDialog, TwoResDialog, type TradeInit,
 } from './Dialogs';
@@ -34,7 +34,8 @@ type Dialog =
   | { k: 'res'; card: string; src: 'dev' | 'progress'; types: Res[] }
   | { k: 'player'; card: string; seats: number[] }
   | { k: 'alchemist' }
-  | { k: 'goldBuy' };
+  | { k: 'goldBuy' }
+  | { k: 'kick'; seat: number };
 
 const PARAMLESS = ['crane', 'irrigation', 'mining', 'roadBuilding', 'warlord', 'saboteur', 'wedding', 'bishop'];
 const BOARD_CARDS = ['inventor', 'engineer', 'medicine', 'smith', 'merchant', 'diplomat', 'intrigue'];
@@ -369,6 +370,12 @@ export default function GameScreen({ state }: { state: StateMsg }) {
 
   // ------------------------------------------------------------ status line
 
+  // Whose move it is when nobody has a choice to make, if they are not here to make it.
+  const holder = turn.phase === 'specialBuild' ? turn.sbCurrent ?? turn.current : turn.current;
+  const holderSeat = g.winner < 0 && g.pending.length === 0 && holder !== you ? room.seats[holder] : undefined;
+  const holderAway = !!holderSeat && !holderSeat.out && !holderSeat.online;
+  const isHost = room.host === you && !tut; // a lesson has no one to remove
+
   const status = (() => {
     if (g.winner >= 0) return t('st.over', { p: name(g.winner) });
     if (task?.type === 'robber') {
@@ -393,6 +400,8 @@ export default function GameScreen({ state }: { state: StateMsg }) {
       return `${t(`prog.${mode.card}`)}: ${t('dlg.pickTarget')}`;
     }
     if (mode.k !== 'idle' && mode.k !== 'knight') return t('st.pick');
+    if (holderSeat?.out) return t('st.outTurn', { p: name(holder) });
+    if (holderAway) return t('st.waitOffline', { p: name(holder) });
     const cur = turn.current, isMe = cur === you;
     switch (turn.phase) {
       case 'setup': {
@@ -429,7 +438,7 @@ export default function GameScreen({ state }: { state: StateMsg }) {
     turn.crane && turn.current === you && t('ui.crane'),
   ].filter((x): x is string => !!x);
   const panelNodes: Partial<Record<PanelId, ReactNode>> = {
-    players: <PlayersPanel g={g} room={room} you={you} />,
+    players: <PlayersPanel g={g} room={room} you={you} onKick={isHost && g.winner < 0 ? (seat) => setDialog({ k: 'kick', seat }) : undefined} />,
     log: <LogChat g={g} room={room} chat={state.chat} you={you} />,
     dice: turn.dice ? <DicePanel g={g} /> : undefined,
     barbarian: g.ck ? <BarbarianPanel g={g} /> : undefined,
@@ -523,6 +532,7 @@ export default function GameScreen({ state }: { state: StateMsg }) {
             <span className="status-text">{status}</span>
             {countdown !== null && <span className="countdown">{t('ui.autoIn', { n: countdown })}</span>}
             {robberChoice && !pickNeeded && <button className="mini status-btn" onClick={() => setRobberPick(null)}>{t('rp.change')}</button>}
+            {holderAway && isHost && <button className="mini status-btn" onClick={() => setDialog({ k: 'kick', seat: holder })}>{t('ui.kick')}</button>}
           </div>
         )}
         {!compact && <SoundToggles />}
@@ -689,6 +699,15 @@ export default function GameScreen({ state }: { state: StateMsg }) {
         <TradeDialog g={g} room={room} you={you} init={dialog.init} onClose={() => setDialog(null)} />
       )}
       {dialog?.k === 'fish' && <FishDialog g={g} room={room} onClose={() => setDialog(null)} onRoad={idle} />}
+      {dialog?.k === 'kick' && (
+        <Modal title={t('ui.kickTitle', { p: name(dialog.seat) })} onClose={() => setDialog(null)}>
+          <p>{t('ui.kickGame', { p: name(dialog.seat) })}</p>
+          <div className="modal-actions">
+            <button onClick={() => setDialog(null)}>{t('act.cancel')}</button>
+            <button className="primary" onClick={() => { kickPlayer(dialog.seat); setDialog(null); }}>{t('ui.kick')}</button>
+          </div>
+        </Modal>
+      )}
       {dialog?.k === 'boot' && (
         <Chooser title={t('act.giveBoot')} onClose={() => setDialog(null)}
           options={playerOptions(room, g.players.filter((p) => p.seat !== you && p.vp >= g.players[you].vp).map((p) => p.seat))}

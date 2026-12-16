@@ -5,7 +5,8 @@ import { send } from '../../shared/net';
 import { BuildingGlyph, PLAYER_COLORS, ResIcon, TrackGlyph, TRACK_COLORS } from '../../theme/art';
 import { logText, TRACK_COMMODITY, TRACKS } from './rules';
 
-export function PlayersPanel({ g, room, you }: { g: GameJ; room: RoomJ; you: number }) {
+/** Every player's card; the host also gets a button to take a player off the table (onKick). */
+export function PlayersPanel({ g, room, you, onKick }: { g: GameJ; room: RoomJ; you: number; onKick?: (seat: number) => void }) {
   const ck = !!g.ck;
   const busy = new Set(g.pending.filter((p) => p.active).map((p) => p.player));
   const turnSeat = g.turn.phase === 'specialBuild' ? g.turn.sbCurrent : g.turn.current;
@@ -15,13 +16,23 @@ export function PlayersPanel({ g, room, you }: { g: GameJ; room: RoomJ; you: num
         const seat = room.seats[p.seat];
         const color = PLAYER_COLORS[seat.color];
         return (
-          <article key={p.seat} data-seat={p.seat} className={`player${p.seat === turnSeat ? ' turn' : ''}`} style={{ ['--pc' as string]: color }}>
+          <article key={p.seat} data-seat={p.seat} className={`player${p.seat === turnSeat ? ' turn' : ''}${seat.out ? ' out' : ''}`} style={{ ['--pc' as string]: color }}>
             <div className="player-head">
               <span className="chip" />
               <span className="pname">{seat.name}</span>
               {p.seat === you && <em className="pyou">({t('lobby.you')})</em>}
-              {!seat.online && <span className="offline">{t('ui.offline')}</span>}
+              {seat.out ? <span className="offline out">{t('ui.out')}</span> : !seat.online && <span className="offline">{t('ui.offline')}</span>}
               {busy.has(p.seat) && <span className="thinking" aria-hidden="true">…</span>}
+              {onKick && p.seat !== you && !seat.out && (
+                <button className="icon-btn kick-btn" onClick={() => onKick(p.seat)} aria-label={t('ui.kickOf', { p: seat.name })} data-tip={t('ui.kickOf', { p: seat.name })}>
+                  <svg viewBox="0 0 20 20" width={15} height={15} aria-hidden="true">
+                    <g fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
+                      <circle cx={8} cy={6.5} r={3} />
+                      <path d="M2.5 17 Q3 11.5 8 11.5 Q13 11.5 13.5 17 M14.5 8.5 H19" />
+                    </g>
+                  </svg>
+                </button>
+              )}
               <span className="vp" data-tip={`${t('ui.vp')}: ${p.seat === you && g.me ? g.me.vp : p.vp}/${p.target}`}>
                 <b>{p.seat === you && g.me ? g.me.vp : p.vp}</b>
                 <small>/{p.target}</small>
@@ -80,7 +91,7 @@ export function PlayerStrip({ g, room, you, onOpen }: { g: GameJ; room: RoomJ; y
         const seat = room.seats[p.seat];
         const titles = [p.longest, p.largest, p.harbormaster, p.wealthiest].filter(Boolean).length;
         return (
-          <button key={p.seat} data-seat={p.seat} role="listitem" className={`pchip${p.seat === turnSeat ? ' turn' : ''}${seat.online ? '' : ' away'}`}
+          <button key={p.seat} data-seat={p.seat} role="listitem" className={`pchip${p.seat === turnSeat ? ' turn' : ''}${seat.out ? ' out' : seat.online ? '' : ' away'}`}
             style={{ ['--pc' as string]: PLAYER_COLORS[seat.color] }} onClick={onOpen}>
             <span className="chip" />
             <span className={`pchip-name${p.seat === you ? ' me' : ''}`}>{seat.name}</span>

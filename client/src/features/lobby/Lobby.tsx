@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Settings, StateMsg } from '../../shared/types';
 import { t } from '../../shared/i18n';
-import { leaveRoom, send } from '../../shared/net';
+import { kickPlayer, leaveRoom, send } from '../../shared/net';
 import { Prefs } from '../../shared/Prefs';
 import { hexPoints, PLAYER_COLORS, terrainColor } from '../../theme/art';
 import ThemePicker from '../../theme/ThemePicker';
@@ -98,6 +98,9 @@ export default function Lobby({ state }: { state: StateMsg }) {
                 <span>{seat.name}</span>
                 {i === room.host && <em>{t('lobby.host')}</em>}
                 {i === you && <em>{t('lobby.you')}</em>}
+                {isHost && i !== you && (
+                  <button className="mini seat-kick" onClick={() => kickPlayer(i)} aria-label={t('ui.kickOf', { p: seat.name })}>{t('ui.kick')}</button>
+                )}
               </li>
             ))}
           </ul>
