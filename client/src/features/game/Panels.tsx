@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChatJ, GameJ, RoomJ } from '../../shared/types';
 import { t } from '../../shared/i18n';
 import { send } from '../../shared/net';
-import { PLAYER_COLORS, ResIcon, TRACK_COLORS } from '../../theme/art';
+import { BuildingGlyph, PLAYER_COLORS, ResIcon, TrackGlyph, TRACK_COLORS } from '../../theme/art';
 import { logText, TRACK_COMMODITY, TRACKS } from './rules';
 
 export function PlayersPanel({ g, room, you }: { g: GameJ; room: RoomJ; you: number }) {
@@ -28,25 +28,30 @@ export function PlayersPanel({ g, room, you }: { g: GameJ; room: RoomJ; you: num
               </span>
             </div>
             <div className="stats">
-              <span data-tip={`${t('ui.cards')}: ${p.cards}`}><CardGlyph /> {p.cards}</span>
-              {!ck && <span data-tip={`${t('build.dev')}: ${p.dev}`}><CardGlyph dev /> {p.dev}</span>}
-              {!ck && <span data-tip={`${t('ui.knightsPlayed')}: ${p.knights}`}><Shield /> {p.knights}</span>}
-              <span data-tip={`${t('ui.road')}: ${p.roadLen}`}><RoadGlyph /> {p.roadLen}</span>
-              {ck && <span data-tip={`${t('ui.strength')}: ${p.strength}`}><Shield /> {p.strength}</span>}
-              {ck && <span data-tip={`${t('ui.progress')}: ${p.progress}`}><CardGlyph dev /> {p.progress}</span>}
-              {p.fish > 0 && <span><ResIcon r="fish" size={15} /> {p.fish}</span>}
-              {p.gold !== undefined && <span data-tip={`${t('ui.gold')}: ${p.gold}`}><ResIcon r="gold" size={15} /> {p.gold}</span>}
-              {p.prisoners !== undefined && <span data-tip={t('ui.prisoners')}><Shield /> {p.prisoners} {t('ui.prisoners')}</span>}
+              <Stat tip={`${t('ui.cards')}: ${p.cards}`} icon={<CardGlyph />} n={p.cards} />
+              {!ck && <Stat tip={`${t('build.dev')}: ${p.dev}`} icon={<CardGlyph dev />} n={p.dev} />}
+              {!ck && <Stat tip={`${t('ui.knightsPlayed')}: ${p.knights}`} icon={<Shield />} n={p.knights} />}
+              <Stat tip={`${t('ui.road')}: ${p.roadLen}`} icon={<RoadGlyph />} n={p.roadLen} />
+              {ck && <Stat tip={`${t('ui.strength')}: ${p.strength}`} icon={<Shield />} n={p.strength ?? 0} />}
+              {ck && <Stat tip={`${t('ui.progress')}: ${p.progress}`} icon={<CardGlyph dev />} n={p.progress ?? 0} />}
+              {p.fish > 0 && <Stat tip={t('act.fish')} icon={<ResIcon r="fish" size={15} />} n={p.fish} />}
+              {p.gold !== undefined && <Stat tip={`${t('ui.gold')}: ${p.gold}`} icon={<ResIcon r="gold" size={15} />} n={p.gold} />}
+              {p.prisoners !== undefined && <Stat tip={t('ui.prisoners')} icon={<Shield />} n={p.prisoners} />}
             </div>
             {ck && p.impr && (
               <div className="tracks">
-                {p.impr.map((lvl, i) => (
-                  <span key={i} className="track" data-tip={t('tip.level', { track: t(`track.${TRACKS[i]}`), n: lvl })}>
-                    {[1, 2, 3, 4, 5].map((n) => (
-                      <i key={n} style={{ background: n <= lvl ? TRACK_COLORS[i] : undefined }} />
-                    ))}
-                  </span>
-                ))}
+                {p.impr.map((lvl, i) => {
+                  const metro = g.ck?.metro[i] === p.seat;
+                  const tip = [t('tip.level', { track: t(`track.${TRACKS[i]}`), n: lvl }), lvl ? t(`bld.${TRACKS[i]}.${lvl}`) : t('ui.notBuilt'),
+                    metro ? t('insp.metro', { track: t(`track.${TRACKS[i]}`) }) : ''].filter(Boolean).join('\n');
+                  return (
+                    <span key={i} className={`tbadge${lvl ? '' : ' zero'}`} style={{ ['--tc' as string]: TRACK_COLORS[i] }} data-tip={tip}>
+                      <TrackGlyph track={TRACKS[i]} size={15} fill={lvl ? 'var(--paper-hi)' : TRACK_COLORS[i]} />
+                      <b>{lvl}</b>
+                      {metro && <Crown />}
+                    </span>
+                  );
+                })}
               </div>
             )}
             <div className="badges">
@@ -87,6 +92,18 @@ export function PlayerStrip({ g, room, you, onOpen }: { g: GameJ; room: RoomJ; y
         );
       })}
     </div>
+  );
+}
+
+function Stat({ icon, n, tip }: { icon: JSX.Element; n: number; tip: string }) {
+  return <span className="stat" data-tip={tip}>{icon}<b>{n}</b></span>;
+}
+
+export function Crown({ size = 12 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 12" width={size} height={size * 0.75} aria-hidden="true" className="crown">
+      <path d="M1 11 V3 L5 6.5 L8 1 L11 6.5 L15 3 V11 Z" fill="#f2c443" stroke="#3e3326" strokeWidth={1.4} strokeLinejoin="round" />
+    </svg>
   );
 }
 
@@ -197,7 +214,7 @@ export function BarbarianPanel({ g }: { g: GameJ }) {
   );
 }
 
-export function ImprovementsPanel({ g, colors, canBuild, onImprove }: { g: GameJ; colors: string[]; canBuild: boolean; onImprove: (track: number) => void }) {
+export function ImprovementsPanel({ g, colors, names, canBuild, onImprove }: { g: GameJ; colors: string[]; names: string[]; canBuild: boolean; onImprove: (track: number) => void }) {
   const me = g.me;
   if (!me) return null;
   const mine = g.players[me.seat].impr ?? [0, 0, 0];
@@ -209,19 +226,41 @@ export function ImprovementsPanel({ g, colors, canBuild, onImprove }: { g: GameJ
         const cost = lvl + 1 - (g.turn.crane && g.turn.current === me.seat ? 1 : 0);
         const com = TRACK_COMMODITY[i];
         const ok = canBuild && lvl < 5 && (me.hand[com] ?? 0) >= cost;
-        const metro = g.ck?.metro[i];
+        const metro = g.ck?.metro[i] ?? -1;
+        const next = lvl < 5 ? lvl + 1 : 0;
+        const stepTip = (n: number) => [
+          `${t(`bld.${tr}.${n}`)} · ${t('impr.level', { n })}`,
+          n === 3 ? t(`track.${tr}.ab`) : n >= 4 ? t('impr.metroTip') : '',
+          n <= lvl ? t('impr.built') : '',
+        ].filter(Boolean).join('\n');
         return (
-          <div key={tr} className="impr-row" data-tip={`${t(`track.${tr}`)}\n${t(`track.${tr}.ab`)}`}>
-            <span className="impr-name"><i style={{ background: TRACK_COLORS[i] }} />{t(`track.${tr}`)}</span>
-            <span className="track big">
-              {[1, 2, 3, 4, 5].map((n) => <i key={n} style={{ background: n <= lvl ? TRACK_COLORS[i] : undefined }} className={n === 3 ? 'ability' : undefined} />)}
-            </span>
-            {metro !== undefined && metro >= 0 && <span className="metro-dot" data-tip={t('insp.metro', { track: t(`track.${tr}`) })} style={{ background: PLAYER_COLORS[colors[metro]] }} />}
-            {lvl < 5 && (
-              <button className="mini" data-tut={`improve-${tr}`} disabled={!ok} onClick={() => onImprove(i)}>
-                +{cost} <ResIcon r={com} size={16} />
-              </button>
-            )}
+          <div key={tr} className="impr-track" style={{ ['--tc' as string]: TRACK_COLORS[i] }}>
+            <div className="impr-head">
+              <TrackGlyph track={tr} size={20} />
+              <b>{t(`track.${tr}`)}</b>
+              {metro >= 0 && (
+                <span className="metro-dot" data-tip={`${t('insp.metro', { track: t(`track.${tr}`) })}\n${t('insp.owner', { p: names[metro] ?? '?' })}`}
+                  style={{ background: PLAYER_COLORS[colors[metro]] }} />
+              )}
+              {lvl < 5 ? (
+                <button className="mini impr-up" data-tut={`improve-${tr}`} disabled={!ok} onClick={() => onImprove(i)}
+                  data-tip={`${t('impr.raise', { name: t(`bld.${tr}.${next}`) })}\n${t('tip.cost', { list: `${cost} ${t(`res.${com}`)}` })}`}>
+                  +{cost} <ResIcon r={com} size={16} />
+                </button>
+              ) : <span className="impr-max">{t('impr.max')}</span>}
+            </div>
+            <ol className="impr-steps" aria-label={t('tip.level', { track: t(`track.${tr}`), n: lvl })}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <li key={n} className={`${n <= lvl ? 'built' : ''}${n === 3 ? ' ability' : ''}${n >= 4 ? ' metro' : ''}`} data-tip={stepTip(n)}>
+                  <BuildingGlyph track={tr} level={n} size={24} fill={n <= lvl ? TRACK_COLORS[i] : 'var(--paper-sunk)'} />
+                  {n >= 4 && <Crown size={10} />}
+                </li>
+              ))}
+            </ol>
+            <p className="impr-status">
+              <b>{lvl ? t(`bld.${tr}.${lvl}`) : t('ui.notBuilt')}</b>
+              {next > 0 && <span> → {next === 3 ? t(`track.${tr}.ab`) : t(`bld.${tr}.${next}`)}</span>}
+            </p>
           </div>
         );
       })}
@@ -282,5 +321,47 @@ export function LogChat({ g, room, chat, you }: { g: GameJ; room: RoomJ; chat: C
         </form>
       )}
     </section>
+  );
+}
+
+/** Phone chips pinned over the board; tapping one opens the drawer at that panel. */
+export function BarbarianChip({ g, onOpen }: { g: GameJ; onOpen: () => void }) {
+  const ck = g.ck;
+  if (!ck) return null;
+  const knights = g.players.reduce((s, p) => s + (p.strength ?? 0), 0);
+  return (
+    <button className="pin-chip" onClick={onOpen} data-tip={`${t('ui.barbarians')}\n${t('ui.barbForce')} ${ck.cityStrength} · ${t('ui.knightForce')} ${knights}`}>
+      <svg viewBox="-12 -12 24 24" width={18} height={18} aria-hidden="true">
+        <path d="M-9 2 H9 L5 8 H-5 Z" fill="#4a4255" />
+        <path d="M0 1 V-9 L8 0 Z" fill="#4a4255" />
+      </svg>
+      <b>{ck.barbarian}/{ck.steps}</b>
+      <span className={knights >= ck.cityStrength ? 'ok' : 'warn'}>{knights}/{ck.cityStrength}</span>
+    </button>
+  );
+}
+
+export function LeaderChip({ g, room, you, onOpen }: { g: GameJ; room: RoomJ; you: number; onOpen: () => void }) {
+  const vp = (p: GameJ['players'][number]) => (p.seat === you && g.me ? g.me.vp : p.vp);
+  const top = [...g.players].sort((a, b) => vp(b) - vp(a))[0];
+  if (!top) return null;
+  const seat = room.seats[top.seat];
+  return (
+    <button className="pin-chip" onClick={onOpen} style={{ ['--pc' as string]: PLAYER_COLORS[seat.color] }} data-tip={t('panel.leader')}>
+      <span className="chip" />
+      <span className="pin-name">{seat.name}</span>
+      <b>{vp(top)}</b><small>/{top.target}</small>
+    </button>
+  );
+}
+
+export function LogChip({ g, room, onOpen }: { g: GameJ; room: RoomJ; onOpen: () => void }) {
+  const e = g.log[g.log.length - 1];
+  if (!e) return null;
+  const seat = typeof e.player === 'number' ? room.seats[e.player] : undefined;
+  return (
+    <button className="pin-chip log-chip" onClick={onOpen} style={{ ['--pc' as string]: seat ? PLAYER_COLORS[seat.color] : 'transparent' }} data-tip={t('ui.log')}>
+      <span className="pin-log">{logText(e, room, !!g.ck)}</span>
+    </button>
   );
 }

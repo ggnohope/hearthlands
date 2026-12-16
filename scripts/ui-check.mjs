@@ -1,0 +1,511 @@
+#!/usr/bin/env node
+// Browser check of the whole interface: home, rules book, gallery, lobby and real games at desktop
+// (1440x900), phone portrait (390x844) and phone landscape (844x390), in both looks and both languages.
+// One browser tab plays a seat; the other seats are bots over WebSocket. Along the way it exercises
+// the rules reference, layout customization (drag and drop on desktop, board resize, tray, pins and
+// the folded hand on phones), the robber/pirate choice (through the pirate lesson) and checks that
+// nothing scrolls sideways and that the page logs no errors. Screenshots go to the output folder.
+//
+//   1. Start the server:      cd server && ./mvnw spring-boot:run
+//   2. Start the dev client:  cd client && npm run dev
+//   3. Install Playwright once, without touching package.json:
+//        cd client && npm i --no-save playwright && npx playwright install chromium
+//   4. node scripts/ui-check.mjs [client=http://localhost:5173] [out=<tmp>/hearthlands-ui-check]
+//      ONLY=home,base,ck-sea,six,pirate runs a subset; a failed step leaves a FAILED-*.png screenshot.
+//
+// Needs Node 22+ (global WebSocket). Exits 1 if any check failed; every failure is listed at the end.
+
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const base = (process.argv[2] || 'http://localhost:5173').replace(/\/+$/, '');
+const out = process.argv[3] || path.join(tmpdir(), 'hearthlands-ui-check');
+const wsUrl = base.replace(/^http/, 'ws') + '/ws';
+mkdirSync(out, { recursive: true });
+
+function loadPlaywright() {
+  for (const from of [path.join(here, 'x.js'), path.join(process.cwd(), 'x.js'), path.join(here, '../client/x.js')]) {
+    try {
+      return createRequire(from)('playwright');
+    } catch { /* try the next place */ }
+  }
+  console.error('Playwright not found. Install it: cd client && npm i --no-save playwright && npx playwright install chromium');
+  process.exit(2);
+}
+const { chromium } = loadPlaywright();
+
+const VIEWS = {
+  desk: { width: 1440, height: 900 },
+  tall: { width: 390, height: 844 },
+  wide: { width: 844, height: 390 },
+};
+const failures = [];
+let shots = 0;
+
+function check(ok, what) {
+  if (ok) console.log(`  ok   ${what}`);
+  else {
+    console.log(`  FAIL ${what}`);
+    failures.push(what);
+  }
+  return ok;
+}
+/** Runs one interaction; on an exception records a failure (with a screenshot of the moment). */
+async function attempt(what, fn, page) {
+  try {
+    await fn();
+  } catch (e) {
+    check(false, `${what}: ${String(e.message).split('\n')[0]}`);
+    if (page) await shot(page, `FAILED-${what.replace(/\W+/g, '-')}`).catch(() => {});
+  }
+}
+async function shot(page, name) {
+  const file = path.join(out, `${String(++shots).padStart(2, '0')}-${name}.png`);
+  await page.screenshot({ path: file });
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------------------------------- bots
+
+class Bot {
+  constructor(name) {
+    this.name = name;
+    this.state = null;
+  }
+  open() {
+    return new Promise((resolve, reject) => {
+      this.ws = new WebSocket(wsUrl);
+      this.ws.onopen = () => resolve();
+      this.ws.onerror = () => reject(new Error(`cannot connect to ${wsUrl}; is the server running?`));
+      this.ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.t === 'state') this.state = msg;
+      };
+    });
+  }
+  send(msg) {
+    this.ws.send(JSON.stringify(msg));
+  }
+}
+
+// ---------------------------------------------------------------------------------- the player's tab
+
+/** Lets the test read the tab's latest server state and send on its socket. */
+function captureSocket() {
+  const Orig = window.WebSocket;
+  window.__hl = { state: null, ws: null };
+  window.WebSocket = class extends Orig {
+    constructor(...args) {
+      super(...args);
+      window.__hl.ws = this;
+      this.addEventListener('message', (e) => {
+        try {
+          const m = JSON.parse(e.data);
+          if (m.t === 'state') window.__hl.state = m;
+        } catch { /* not JSON */ }
+      });
+    }
+  };
+}
+
+async function newTab(browser, view, lang) {
+  const context = await browser.newContext({ viewport: VIEWS[view], deviceScaleFactor: view === 'desk' ? 1 : 2, hasTouch: view !== 'desk' });
+  await context.addInitScript(captureSocket);
+  await context.addInitScript((l) => {
+    if (!sessionStorage.getItem('ui-check')) {
+      localStorage.setItem('hl.lang', l);
+      localStorage.removeItem('hl.layout');
+      sessionStorage.setItem('ui-check', '1');
+    }
+  }, lang);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => { errors.push(e.message); console.log(`  page error: ${e.message.split('\n')[0]}`); });
+  page.on('console', (m) => m.type() === 'error' && !/WebSocket|ERR_CONNECTION/.test(m.text()) && errors.push(m.text()));
+  page.errors = errors;
+  return page;
+}
+
+const tabState = (page) => page.evaluate(() => window.__hl.state);
+const tabSend = (page, msg) => page.evaluate((m) => window.__hl.ws.send(JSON.stringify(m)), msg);
+async function until(fn, what, ms = 20000) {
+  const t0 = Date.now();
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
+    await sleep(150);
+  }
+}
+
+async function noSideScroll(page, where) {
+  const { sw, w } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }));
+  check(sw <= w + 1, `${where}: no sideways scroll (${sw} <= ${w})`);
+}
+async function fitsScreen(page, where) {
+  const { sh, h } = await page.evaluate(() => ({ sh: document.documentElement.scrollHeight, h: window.innerHeight }));
+  check(sh <= h + 1, `${where}: game fits the screen (${sh} <= ${h})`);
+}
+const layoutPrefs = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('hl.layout') || 'null'));
+
+/** Pointer drag with intermediate moves, so pointermove handlers see a real gesture. */
+async function drag(page, from, to, steps = 12) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let i = 1; i <= steps; i++) await page.mouse.move(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps);
+  await page.mouse.up();
+}
+async function center(locator) {
+  const b = await locator.boundingBox();
+  if (!b) throw new Error('element not visible');
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2, box: b };
+}
+
+// ---------------------------------------------------------------------------------- pages outside a game
+
+async function checkHome(browser, view, lang) {
+  console.log(`\nHome and rules book (${view}, ${lang})`);
+  const page = await newTab(browser, view, lang);
+  await page.goto(base + '/');
+  await page.locator('.home-card').waitFor();
+  await shot(page, `home-${view}-${lang}`);
+  await noSideScroll(page, `home ${view}`);
+  await page.locator('.learn-btns button').nth(1).click();
+  await page.locator('.book-page').waitFor();
+  check(await page.locator('.book-page h2').isVisible(), 'rules book opens');
+  await shot(page, `book-base-${view}-${lang}`);
+  // Narrow screens pick the mode from a select, wider ones from the side list.
+  const useSelect = VIEWS[view].width <= 760;
+  check(await page.locator(useSelect ? '.book-select select' : '.book-nav').isVisible(), `rules book uses ${useSelect ? 'a select' : 'the side list'}`);
+  if (useSelect) await page.locator('.book-select select').selectOption('citiesKnights');
+  else await page.locator('.book-nav button', { hasText: lang === 'vi' ? 'Hiệp sĩ & man rợ' : 'Knights & barbarians' }).click();
+  check((await page.locator('.book-page .gcard').count()) === 25, 'Knights & barbarians lists all 25 progress cards');
+  check(await page.evaluate(() => location.hash === '#citiesKnights'), 'mode is in the address (#citiesKnights)');
+  await page.locator('.rule-edges details').first().locator('summary').click();
+  check(await page.locator('.rule-edges details[open]').count() === 1, 'edge case opens');
+  await shot(page, `book-ck-${view}-${lang}`);
+  await page.locator('.rule-cards').first().scrollIntoViewIfNeeded();
+  await shot(page, `book-ck-cards-${view}-${lang}`);
+  await noSideScroll(page, `rules book ${view}`);
+  // Every mode renders.
+  const ids = await page.locator('.book-select option').evaluateAll((os) => os.map((o) => o.value));
+  let rendered = 0;
+  for (let i = 0; i < ids.length; i++) {
+    if (!useSelect) await page.locator('.book-nav button').nth(i).click();
+    else await page.locator('.book-select select').selectOption(ids[i]);
+    if (await page.locator('.book-page .rule-quick li').count() > 0) rendered++;
+  }
+  check(rendered === ids.length && ids.length === 11, `all ${ids.length} modes render (${rendered})`);
+  await page.locator('.learn-head button').first().click();
+  check(await page.locator('.home-card').isVisible(), 'back from rules book to home');
+  if (view === 'desk') {
+    await page.goto(base + '/?gallery');
+    await page.waitForTimeout(400);
+    await shot(page, `gallery-${lang}`);
+    await page.evaluate(() => document.querySelector('.gallery-cards')?.scrollIntoView());
+    await shot(page, `gallery-cards-${lang}`);
+  }
+  check(page.errors.length === 0, `no page errors (${page.errors.slice(0, 2).join(' | ')})`);
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------------------------- a real game
+
+async function startGame(browser, { label, lang, players, settings }) {
+  console.log(`\nGame: ${label} (${lang})`);
+  const page = await newTab(browser, 'desk', lang);
+  await page.goto(base + '/');
+  await page.locator('input[name=nickname]').fill('Tester');
+  await page.locator('.home-card button.primary').first().click();
+  const room = await until(async () => (await tabState(page))?.room?.code, 'room');
+  const bots = Array.from({ length: players - 1 }, (_, i) => new Bot(`Bot${i + 1}`));
+  for (const b of bots) {
+    await b.open();
+    b.send({ t: 'join', code: room, name: b.name });
+  }
+  await until(async () => (await tabState(page)).room.seats.length === players, 'seats');
+  await tabSend(page, { t: 'settings', settings: { taskTimeout: 2, ...settings } });
+  await until(async () => (await tabState(page)).room.settings.taskTimeout === 2, 'settings');
+  await page.waitForTimeout(300);
+  await shot(page, `lobby-${label}`);
+  await noSideScroll(page, 'lobby');
+  await tabSend(page, { t: 'start' });
+  await until(async () => (await tabState(page)).game, 'game start');
+  await until(() => bots.every((b) => b.state?.game), 'bots see the game');
+
+  // Setup: everyone takes the first legal spot.
+  const you = (await tabState(page)).you;
+  const actors = [{ seat: you, send: (m) => tabSend(page, m), state: () => tabState(page) }];
+  for (const b of bots) actors.push({ seat: b.state.you, send: async (m) => b.send(m), state: async () => b.state });
+  const bySeat = (s) => actors.find((a) => a.seat === s);
+  for (let i = 0; i < players * 8; i++) {
+    const g = (await tabState(page)).game;
+    if (g.turn.phase !== 'setup') break;
+    const a = bySeat(g.turn.current);
+    const st = (await a.state()).game;
+    const before = JSON.stringify(g.turn);
+    const L = st.legal;
+    if (st.turn.setupStep === 'settlement') await a.send({ t: 'act', a: { type: 'build', what: st.turn.setupKind, vertex: L.setupVertices[0] } });
+    else if (L.roads?.length) await a.send({ t: 'act', a: { type: 'build', what: 'road', edge: L.roads[0] } });
+    else await a.send({ t: 'act', a: { type: 'build', what: 'ship', edge: L.ships[0] } });
+    await until(async () => JSON.stringify((await tabState(page)).game.turn) !== before || (await tabState(page)).game.pending.length > 0, 'setup move');
+    // Gold picks and the like resolve on the short task timer.
+    await until(async () => (await tabState(page)).game.pending.length === 0, 'setup tasks', 15000);
+  }
+  // Roll until it is the tab's turn, so its hand and actions are live.
+  for (let i = 0; i < players + 1; i++) {
+    const g = (await tabState(page)).game;
+    if (g.turn.phase === 'roll') {
+      await bySeat(g.turn.current).send({ t: 'act', a: { type: 'roll' } });
+      await until(async () => (await tabState(page)).game.turn.phase !== 'roll', 'roll');
+    }
+    await until(async () => (await tabState(page)).game.pending.length === 0, 'roll tasks', 20000);
+    const g2 = (await tabState(page)).game;
+    if (g2.turn.current === you && g2.turn.phase === 'main') break;
+    if (g2.turn.phase === 'main') {
+      await bySeat(g2.turn.current).send({ t: 'act', a: { type: 'endTurn' } });
+      await until(async () => (await tabState(page)).game.turn.current !== g2.turn.current || (await tabState(page)).game.turn.phase !== 'main', 'end turn');
+      await until(async () => !['specialBuild', 'caravan'].includes((await tabState(page)).game.turn.phase), 'between turns', 20000).catch(() => {});
+    }
+  }
+  await page.waitForTimeout(2600); // roll and card-flight animations
+  return { page, bots };
+}
+
+async function checkDesk(page, label, ck, tabsWanted) {
+  console.log(`  desk (${label})`);
+  await page.setViewportSize(VIEWS.desk);
+  await page.waitForTimeout(300);
+  await shot(page, `game-${label}-desk`);
+  await fitsScreen(page, `${label} desk`);
+  await noSideScroll(page, `${label} desk`);
+  check(await page.locator('.player .stat').count() > 0, 'player cards show stat chips');
+  if (ck) {
+    check(await page.locator('.player .tbadge').count() >= 3, 'player cards show track badges');
+    check(await page.locator('.impr-track').count() === 3, 'improvements panel has three tracks');
+    check(await page.locator('.impr-steps li').count() === 15, 'improvements panel shows 15 buildings');
+  }
+  const handCards = await page.locator('.play-cards .gcard').count();
+  console.log(`       (${handCards} cards in hand)`);
+
+  await attempt('rules reference', async () => {
+    await page.locator('.topbar .icon-btn').first().click();
+    await page.locator('.rules-quick').waitFor();
+    const tabs = await page.locator('.rq-tabs button').count();
+    check(tabs === tabsWanted, `rules reference shows only this table's modes (${tabs} tabs, want ${tabsWanted})`);
+    if (tabs) await page.locator('.rq-tabs button').last().click();
+    await shot(page, `rules-quick-${label}-desk`);
+    await page.keyboard.press('Escape');
+    check(await page.locator('.rules-quick').count() === 0, 'Esc closes the rules reference');
+  }, page);
+
+  await attempt('customize layout (drag and drop)', async () => {
+    await page.locator('.topbar .icon-btn').nth(1).click();
+    await page.locator('.layout-bar').waitFor();
+    check(await page.locator('.slot.editing').count() >= 3, 'every panel gets a drag bar');
+    await shot(page, `customize-${label}-desk`);
+    const from = await center(page.locator('.slot[data-slot=dice] .slot-grip'));
+    const target = await center(page.locator('.side .slot[data-slot=log] .slot-grip'));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 14; i++) await page.mouse.move(from.x + ((target.x - from.x) * i) / 14, from.y + ((target.y - 6 - from.y) * i) / 14);
+    check(await page.locator('.drop-line').count() === 1, 'drop line shows where the panel will land');
+    await shot(page, `customize-dragging-${label}-desk`);
+    await page.mouse.up();
+    const prefs = await layoutPrefs(page);
+    check(prefs?.desk.right.indexOf('dice') === prefs?.desk.right.indexOf('log') - 1, `dice dropped above the log (${prefs?.desk.right.join(',')})`);
+    // Arrow buttons move a panel too.
+    await page.locator('.slot[data-slot=dice] .slot-bar button').nth(2).click();
+    check((await layoutPrefs(page)).desk.left.includes('dice'), 'the arrow button moves dice back to the left column');
+    await page.locator('.slot[data-slot=players] .slot-bar button').nth(2).click();
+    check((await layoutPrefs(page)).desk.left.includes('players'), 'players moved to the left column');
+    await page.locator('.layout-bar button.primary').click();
+    await page.waitForTimeout(200);
+    await shot(page, `customized-${label}-desk`);
+    await fitsScreen(page, `${label} desk, customized`);
+    await page.reload();
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(800);
+    check(await page.locator('.left [data-slot=players]').count() === 1, 'custom layout survives a reload');
+    await page.locator('.topbar .icon-btn').nth(1).click();
+    await page.locator('.layout-bar button').first().click();
+    await page.locator('.layout-bar button.primary').click();
+    const reset = await layoutPrefs(page);
+    check(reset.desk.right.join() === 'players,log', 'reset puts the panels back');
+  }, page);
+}
+
+async function checkTall(page, label) {
+  console.log(`  phone portrait (${label})`);
+  await page.setViewportSize(VIEWS.tall);
+  await page.waitForTimeout(400);
+  await shot(page, `game-${label}-tall`);
+  await fitsScreen(page, `${label} tall`);
+  await noSideScroll(page, `${label} tall`);
+
+  await attempt('board resize grip', async () => {
+    const g = await center(page.locator('.board-grip'));
+    const boardBefore = (await page.locator('.table').boundingBox()).height;
+    await drag(page, g, { x: g.x, y: g.y - 260 });
+    await page.waitForTimeout(150);
+    check(await page.locator('.tray').isVisible(), 'dragging the board smaller opens the panel tray');
+    const boardAfter = (await page.locator('.table').boundingBox()).height;
+    check(boardAfter < boardBefore - 150, `board got smaller (${Math.round(boardBefore)} -> ${Math.round(boardAfter)})`);
+    check((await layoutPrefs(page)).tall.trayH > 150, 'tray height is remembered');
+    await fitsScreen(page, `${label} tall with tray`);
+    await shot(page, `tray-${label}-tall`);
+    await page.locator('.tray-tabs button').last().click();
+    await shot(page, `tray-tab-${label}-tall`);
+    const g2 = await center(page.locator('.board-grip'));
+    await page.mouse.click(g2.x, g2.y);
+    await page.mouse.click(g2.x, g2.y);
+    await page.waitForTimeout(150);
+    check(await page.locator('.tray').count() === 0, 'double tap on the grip gives the board its full size back');
+  }, page);
+
+  await attempt('fold the hand', async () => {
+    await page.locator('.fold-btn').click();
+    await page.locator('.dock.mini').waitFor();
+    await fitsScreen(page, `${label} tall, hand folded`);
+    await shot(page, `hand-folded-${label}-tall`);
+    await page.locator('.fold-btn').click();
+    check(await page.locator('.dock.mini').count() === 0, 'hand unfolds');
+  }, page);
+
+  await attempt('pins and drawer order', async () => {
+    await page.locator('.drawer-btn').click();
+    await page.locator('.drawer').waitFor();
+    await page.locator('.drawer-tools .icon-btn').nth(1).click();
+    await page.locator('.phone-editor').waitFor();
+    await page.locator('.pin-toggle', { hasText: /Nhật ký|Log/ }).click();
+    const leader = page.locator('.pin-toggle', { hasText: /dẫn đầu|Leader/ });
+    check(await leader.isDisabled(), 'a third pin is refused (two at most)');
+    await page.locator('.order-list li').first().locator('button').nth(1).click();
+    await shot(page, `phone-editor-${label}-tall`);
+    await page.locator('.phone-editor .modal-actions button.primary').click();
+    await page.locator('.drawer-tools button.mini').click();
+    check(await page.locator('.float-left .pin-chip').count() >= 1, 'pinned chips sit on the board');
+    await shot(page, `pins-${label}-tall`);
+    await page.locator('.float-left .pin-chip').first().click();
+    check(await page.locator('.drawer').isVisible(), 'tapping a chip opens the drawer');
+    await page.locator('.drawer-tools .icon-btn').first().click();
+    await page.locator('.rules-quick').waitFor();
+    await shot(page, `rules-quick-${label}-tall`);
+    await page.keyboard.press('Escape');
+    await page.locator('.drawer-tools button.mini').click();
+  }, page);
+}
+
+async function checkWide(page, label) {
+  console.log(`  phone landscape (${label})`);
+  await page.setViewportSize(VIEWS.wide);
+  await page.waitForTimeout(400);
+  await shot(page, `game-${label}-wide`);
+  await fitsScreen(page, `${label} wide`);
+  await noSideScroll(page, `${label} wide`);
+  await attempt('side resize grip', async () => {
+    const dockBefore = (await page.locator('.dock').boundingBox()).width;
+    const g = await center(page.locator('.side-grip'));
+    await drag(page, g, { x: g.x - 140, y: g.y });
+    await page.waitForTimeout(150);
+    const dockAfter = (await page.locator('.dock').boundingBox()).width;
+    check(dockAfter > dockBefore + 80, `dragging left widens the hand side (${Math.round(dockBefore)} -> ${Math.round(dockAfter)})`);
+    await fitsScreen(page, `${label} wide, side widened`);
+    await shot(page, `side-wide-${label}-wide`);
+    const g2 = await center(page.locator('.side-grip'));
+    await page.mouse.click(g2.x, g2.y);
+    await page.mouse.click(g2.x, g2.y);
+    await page.waitForTimeout(150);
+    check(Math.abs((await page.locator('.dock').boundingBox()).width - dockBefore) < 4, 'double tap restores the default split');
+  }, page);
+  await attempt('fold the hand (landscape)', async () => {
+    await page.locator('.fold-btn').click();
+    await page.locator('.dock.mini').waitFor();
+    await shot(page, `hand-folded-${label}-wide`);
+    await page.locator('.fold-btn').click();
+  }, page);
+}
+
+async function checkGame(browser, opts) {
+  const { page, bots } = await startGame(browser, opts);
+  await checkDesk(page, opts.label, !!opts.settings.citiesKnights, opts.tabs);
+  await checkTall(page, opts.label);
+  await checkWide(page, opts.label);
+  await page.setViewportSize(VIEWS.desk);
+  check(page.errors.length === 0, `${opts.label}: no page errors (${page.errors.slice(0, 2).join(' | ')})`);
+  bots.forEach((b) => b.ws.close());
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------------------------- robber or pirate
+
+async function checkPirate(browser, view, lang) {
+  console.log(`\nRobber or pirate, pirate lesson (${view}, ${lang})`);
+  const page = await newTab(browser, view, lang);
+  await page.goto(base + '/');
+  await page.locator('.home-card').waitFor();
+  await until(() => page.evaluate(() => window.__hl.ws?.readyState === 1), 'socket');
+  await tabSend(page, { t: 'tutorial', lesson: 'sea-move', name: 'Tester' });
+  let quiz = 0;
+  const reached = await until(async () => {
+    const s = await tabState(page);
+    const tut = s?.tutorial;
+    if (!tut || tut.done) return false;
+    if (tut.focus?.ui?.includes('pick-pirate')) return true;
+    if (tut.kind === 'info') await tabSend(page, { t: 'tut', op: 'next' });
+    else if (tut.kind === 'quiz') {
+      if (tut.answered != null) await tabSend(page, { t: 'tut', op: 'next' });
+      else await tabSend(page, { t: 'tut', op: 'answer', index: quiz++ % (tut.options?.length || 1) });
+    } else await tabSend(page, { t: 'tut', op: 'demo' });
+    await sleep(250);
+    return false;
+  }, 'the pirate step', 60000).catch((e) => check(false, e.message));
+  if (!reached) return page.context().close();
+  await page.locator('.robber-pick').waitFor();
+  check(await page.locator('.rp-option').count() === 2, 'choice shows Move the robber and Move the pirate');
+  await shot(page, `pirate-choice-${view}-${lang}`);
+  await noSideScroll(page, `pirate choice ${view}`);
+  await page.locator('[data-tut=pick-pirate]').click();
+  check(await page.locator('.robber-pick').count() === 0, 'choice closes after picking');
+  check(await page.locator('.status-btn').isVisible(), 'status bar offers Change');
+  const hexes = await page.locator('.target-hex').count();
+  check(hexes > 0, `pirate targets light up (${hexes} tiles)`);
+  await shot(page, `pirate-targets-${view}-${lang}`);
+  await page.locator('.status-btn').click();
+  check(await page.locator('.robber-pick').isVisible(), 'Change brings the choice back');
+  check(page.errors.length === 0, `no page errors (${page.errors.slice(0, 2).join(' | ')})`);
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------------------------- run
+
+// ONLY=home,base,ck-sea,six,pirate runs a subset.
+const only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null;
+const want = (name) => !only || only.has(name);
+const browser = await chromium.launch();
+const t0 = Date.now();
+try {
+  if (want('home')) {
+    await checkHome(browser, 'desk', 'vi');
+    await checkHome(browser, 'tall', 'en');
+    await checkHome(browser, 'wide', 'vi');
+  }
+  if (want('base')) await checkGame(browser, { label: 'base', lang: 'vi', players: 3, tabs: 0, settings: { theme: 'fantasy' } });
+  if (want('ck-sea')) await checkGame(browser, { label: 'ck-sea', lang: 'en', players: 4, tabs: 3, settings: { theme: 'flat', citiesKnights: true, seafarers: true, scenario: 'newShores' } });
+  if (want('six')) await checkGame(browser, { label: 'six', lang: 'en', players: 6, tabs: 3, settings: { theme: 'fantasy', fishermen: true, specialBuild: false } });
+  if (want('pirate')) {
+    await checkPirate(browser, 'desk', 'en');
+    await checkPirate(browser, 'tall', 'vi');
+  }
+} catch (e) {
+  check(false, `run stopped: ${e.message}`);
+} finally {
+  await browser.close();
+}
+console.log(`\n${shots} screenshots in ${out}`);
+console.log(failures.length ? `FAIL: ${failures.length} check(s)\n - ${failures.join('\n - ')}` : `PASS in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+process.exit(failures.length ? 1 : 0);

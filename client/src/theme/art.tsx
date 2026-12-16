@@ -4,6 +4,7 @@
  */
 import { getTheme, livePalette } from '.';
 import type { PieceColor } from './types';
+import { buildingGlyph, CARD_ART, trackGlyph } from './cards';
 
 export { R, hexPoints, shade } from './shared';
 
@@ -61,6 +62,35 @@ export function NarratorPortrait({ size = 72, mood }: { size?: number; mood?: 'i
   return (
     <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true" className="narrator">
       {getTheme().Narrator({ mood })}
+    </svg>
+  );
+}
+
+/** A card's medallion art (development or progress card id) as a square SVG. */
+export function CardArt({ id, size = 36 }: { id: string; size?: number }) {
+  return (
+    <svg viewBox="-12 -12 24 24" width={size} height={size} aria-hidden="true" className="card-art">
+      {CARD_ART[id] ?? CARD_ART.vp}
+    </svg>
+  );
+}
+
+/** An improvement track's glyph (trade, politics, science), filled with the track colour unless told otherwise. */
+export function TrackGlyph({ track, size = 18, fill }: { track: string; size?: number; fill?: string }) {
+  const i = ['trade', 'politics', 'science'].indexOf(track);
+  return (
+    <svg viewBox="-13 -13 26 26" width={size} height={size} aria-hidden="true" className="track-glyph">
+      {trackGlyph(track, fill ?? livePalette.track[i] ?? '#999')}
+    </svg>
+  );
+}
+
+/** One of the five city buildings of a track (level 1–5). */
+export function BuildingGlyph({ track, level, size = 26, fill }: { track: string; level: number; size?: number; fill?: string }) {
+  const i = ['trade', 'politics', 'science'].indexOf(track);
+  return (
+    <svg viewBox="-13 -15 26 26" width={size} height={size} aria-hidden="true" className="building-glyph">
+      {buildingGlyph(track, level, fill ?? livePalette.track[i] ?? '#999')}
     </svg>
   );
 }

@@ -5,6 +5,10 @@
 import { LangToggle } from '../shared/Prefs';
 import { setTheme, THEMES, useTheme } from '.';
 import { R } from './shared';
+import GameCard from '../features/game/GameCard';
+import { DEV_CARDS, PROGRESS_BY_TRACK } from '../features/game/cards';
+import { TRACKS } from '../features/game/rules';
+import { BuildingGlyph, TrackGlyph } from './art';
 
 const TERRAINS = ['forest', 'pasture', 'fields', 'hills', 'mountains', 'desert', 'gold', 'sea', 'lake', 'fog', 'swamp', 'oasis', 'castle'];
 const COLORS = ['red', 'blue', 'orange', 'green', 'purple', 'brown'];
@@ -68,6 +72,27 @@ export default function Gallery() {
           ))}
         </svg>
       </div>
+      <section className="gallery-cards panel" style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <h2>Tracks and buildings</h2>
+        {TRACKS.map((tr) => (
+          <div key={tr} style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            <TrackGlyph track={tr} size={40} />
+            {[1, 2, 3, 4, 5].map((n) => <BuildingGlyph key={n} track={tr} level={n} size={52} />)}
+            {[1, 2, 3, 4, 5].map((n) => <BuildingGlyph key={`o${n}`} track={tr} level={n} size={30} fill="var(--paper-sunk)" />)}
+          </div>
+        ))}
+        <h2>Cards</h2>
+        <div className="gcard-grid">
+          {DEV_CARDS.map((id) => <GameCard key={id} id={id} kind="dev" />)}
+          <GameCard id="knight" kind="dev" fresh disabled />
+          <GameCard id="monopoly" kind="dev" count={2} onClick={() => {}} />
+        </div>
+        {TRACKS.map((tr) => (
+          <div key={tr} className="gcard-grid">
+            {PROGRESS_BY_TRACK[tr].map((id) => <GameCard key={id} id={id} kind="progress" />)}
+          </div>
+        ))}
+      </section>
     </div>
   );
 }

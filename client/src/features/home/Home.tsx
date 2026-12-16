@@ -30,7 +30,7 @@ function Islet() {
   );
 }
 
-export default function Home({ connected, onLearn }: { connected: boolean; onLearn: () => void }) {
+export default function Home({ connected, onLearn, onRules }: { connected: boolean; onLearn: () => void; onRules: () => void }) {
   const [name, setName] = useState(savedName());
   const [code, setCode] = useState(roomFromUrl() ?? '');
   const invited = !!roomFromUrl();
@@ -66,7 +66,10 @@ export default function Home({ connected, onLearn }: { connected: boolean; onLea
         {!connected && <p className="hint">{t('home.offline')}</p>}
         {!invited && (
           <div className="learn-cta">
-            <button onClick={onLearn}>{t('home.learn')}</button>
+            <div className="learn-btns">
+              <button onClick={onLearn}>{t('home.learn')}</button>
+              <button onClick={onRules}>{t('home.rules')}</button>
+            </div>
             <small>{t('home.learnHint')}</small>
           </div>
         )}

@@ -7,12 +7,12 @@ import { setPreferredTheme, useTheme } from '../../theme';
 import ThemePicker from '../../theme/ThemePicker';
 
 /** Every mode with its lessons in order; finished lessons are ticked (remembered per browser). */
-export default function TutorialMenu({ onBack }: { onBack: () => void }) {
+export default function TutorialMenu({ onBack, initial }: { onBack: () => void; initial?: string }) {
   const lang = useLang();
   const theme = useTheme();
   const { tutorials, connected } = useStore();
   const [done] = useState(lessonsDone);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(initial ?? null);
 
   useEffect(() => {
     if (connected) loadTutorials();

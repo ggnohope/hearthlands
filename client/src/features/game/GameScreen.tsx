@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Res, StateMsg } from '../../shared/types';
 import { t } from '../../shared/i18n';
 import { act } from '../../shared/net';
@@ -13,12 +13,17 @@ import {
   TakeDialog, TakeProgressDialog, CaravanBidDialog,
   ProgressDiscardDialog, ProgressPickDialog, resOptions, TradeDialog, TwoResDialog, type TradeInit,
 } from './Dialogs';
-import { BarbarianPanel, DicePanel, ImprovementsPanel, LogChat, PlayersPanel, PlayerStrip } from './Panels';
+import { BarbarianChip, BarbarianPanel, DicePanel, ImprovementsPanel, LeaderChip, LogChat, LogChip, PlayersPanel, PlayerStrip } from './Panels';
 import { useCoarsePointer, useLayout } from '../../shared/useLayout';
 import { activeTask, canAfford, COMMODITIES, COSTS, RESOURCES, TRACKS } from './rules';
 import { PLAYER_COLORS } from '../../theme/art';
 import { RES } from '../../shared/types';
 import Coach from '../tutorial/Coach';
+import RobberPick, { type RobberPiece } from './RobberPick';
+import RulesQuick from '../rules/RulesQuick';
+import { DEFAULTS, PANELS, SMALL, setLayout, updatePhone, useLayoutPrefs, type PanelId, type PhoneLayout } from './layout/store';
+import { DeskColumn, DragLabel, useDeskDrag } from './layout/Desk';
+import { Grip, PhoneEditor, Tray } from './layout/Phone';
 
 type Dialog =
   | { k: 'trade'; init?: TradeInit }
@@ -48,7 +53,15 @@ export default function GameScreen({ state }: { state: StateMsg }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [setupShip, setSetupShip] = useState(false);
   const [barbFrom, setBarbFrom] = useState<number | null>(null);
+  const [robberPick, setRobberPick] = useState<RobberPiece | null>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const task = activeTask(g, you);
+  const isSea = (h: number) => g.board.hexes[h]?.t === 'sea';
+  // Seafarers: a 7 or a Knight may move the robber or the pirate. The piece is chosen first.
+  const robberChoice = task?.type === 'robber' && !!task.robber && !!task.pirate
+    && (L.robberHexes ?? []).some(isSea) && (L.robberHexes ?? []).some((h) => !isSea(h));
+  const pickNeeded = robberChoice && robberPick === null;
   const noTasks = g.pending.length === 0;
   const mainTurn = turn.phase === 'main' && turn.current === you && noTasks;
   const canBuild = mainTurn || (turn.phase === 'specialBuild' && turn.sbCurrent === you && noTasks);
@@ -56,6 +69,7 @@ export default function GameScreen({ state }: { state: StateMsg }) {
   const idle = () => setMode({ k: 'idle' });
 
   useEffect(idle, [turn.current, turn.phase, g.pending.length, g.winner]);
+  useEffect(() => setRobberPick(null), [task?.type, task?.source, turn.turnNo]);
   // A trade dialog belongs to one turn (offers are cleared and roles change when it ends), and a
   // counter-offer to the offer it answers: once that is taken, withdrawn or declined, close it.
   useEffect(() => setDialog((d) => (d?.k === 'trade' ? null : d)), [turn.current, turn.turnNo]);
@@ -114,7 +128,10 @@ export default function GameScreen({ state }: { state: StateMsg }) {
 
   const baseTargets: Targets = (() => {
     if (g.winner >= 0) return {};
-    if (task?.type === 'robber') return { hexes: L.robberHexes };
+    if (task?.type === 'robber') {
+      if (!robberChoice) return { hexes: L.robberHexes };
+      return { hexes: pickNeeded ? [] : (L.robberHexes ?? []).filter((h) => isSea(h) === (robberPick === 'pirate')) };
+    }
     if (task && L.taskSpots) return { vertices: L.taskSpots };
     if (task && L.taskEdges) return { edges: L.taskEdges };
     if (task && L.taskHexes) return { hexes: L.taskHexes };
@@ -354,7 +371,10 @@ export default function GameScreen({ state }: { state: StateMsg }) {
 
   const status = (() => {
     if (g.winner >= 0) return t('st.over', { p: name(g.winner) });
-    if (task?.type === 'robber') return t(task.pirate ? 'dlg.robberPirate' : 'dlg.robber');
+    if (task?.type === 'robber') {
+      if (robberChoice) return pickNeeded ? t('rp.title') : t(robberPick === 'pirate' ? 'st.pickPirate' : 'st.pickRobber');
+      return t(task.pirate && task.robber ? 'dlg.robberPirate' : task.pirate ? 'st.pickPirate' : 'dlg.robber');
+    }
     if (task?.type === 'removeKnight') return t('st.removeKnight', { p: name(task.by ?? 0) });
     if (task?.type === 'placeKnight') return t('st.placeKnight', { l: task.level });
     if (task?.type === 'retreat' || task?.type === 'pillage') return t(`st.${task.type}`);
@@ -396,14 +416,118 @@ export default function GameScreen({ state }: { state: StateMsg }) {
   const countdown = useCountdown(room.timers, task ? you : g.pending.find((p) => p.active)?.player);
   const yourMove = g.winner < 0 && (!!task || (turn.current === you && turn.phase !== 'specialBuild') || turn.sbCurrent === you);
 
+  // ------------------------------------------------------------ panels and layout
+
+  const saved = useLayoutPrefs();
+  // Lessons point at panels where they are by default, so a tutorial always uses the default layout.
+  const prefs = tut ? DEFAULTS : saved;
+  const names = room.seats.map((st) => st.name);
+  const notes = [
+    g.pieces.camelsLeft !== undefined && t('ui.camelsLeft', { n: g.pieces.camelsLeft }),
+    g.pieces.barbSupply !== undefined && t('ui.barbLeft', { n: g.pieces.barbSupply }),
+    turn.fleet && turn.current === you && t('ui.fleet', { r: t(`res.${turn.fleet}`) }),
+    turn.crane && turn.current === you && t('ui.crane'),
+  ].filter((x): x is string => !!x);
+  const panelNodes: Partial<Record<PanelId, ReactNode>> = {
+    players: <PlayersPanel g={g} room={room} you={you} />,
+    log: <LogChat g={g} room={room} chat={state.chat} you={you} />,
+    dice: turn.dice ? <DicePanel g={g} /> : undefined,
+    barbarian: g.ck ? <BarbarianPanel g={g} /> : undefined,
+    improvements: g.ck ? <ImprovementsPanel g={g} colors={colors} names={names} canBuild={canBuild} onImprove={(track) => act({ type: 'improve', track })} /> : undefined,
+    note: notes.length ? <section className="panel note">{notes.map((n) => <p key={n}>{n}</p>)}</section> : undefined,
+  };
+  const present = new Set<PanelId>(PANELS.filter((id) => panelNodes[id]));
+  const desk = useDeskDrag(prefs, present);
+  useEffect(() => {
+    if (!editing) return;
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setEditing(false);
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [editing]);
+  useEffect(() => {
+    if (tut) setEditing(false);
+  }, [tut]);
+
+  // Desk: two columns. A left column holding only small panels (dice, notes) floats over the board.
+  const deskLeft = prefs.desk.left.filter((id) => present.has(id));
+  const deskRight = prefs.desk.right.filter((id) => present.has(id));
+  const leftFloats = !editing && deskLeft.every((id) => SMALL.has(id));
+  const leftColumn = !compact && !leftFloats;
+  const sideColumn = !compact && (editing || deskRight.length > 0 || !!tut);
+
+  // Phones.
+  const phoneKey: 'tall' | 'wide' = layout === 'wide' ? 'wide' : 'tall';
+  const phone = prefs[phoneKey];
+  const setPhone = (patch: Partial<PhoneLayout>) => setLayout(updatePhone(saved, phoneKey, patch));
+  const [liveTray, setLiveTray] = useState<number | null>(null);
+  const [liveSide, setLiveSide] = useState<number | null>(null);
+  const trayH = layout === 'tall' ? liveTray ?? phone.trayH : 0;
+  const sideW = layout === 'wide' ? liveSide ?? phone.sideW : 0;
+  const drawerIds = phone.drawer.filter((id) => present.has(id));
+  const [drawerTarget, setDrawerTarget] = useState<PanelId | null>(null);
+  const openDrawer = (id: PanelId) => {
+    setDrawerOpen(true);
+    setDrawerTarget(id);
+  };
+  useEffect(() => {
+    if (!drawer || !drawerTarget) return;
+    document.querySelector(`[data-drawer="${drawerTarget}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    setDrawerTarget(null);
+  }, [drawer, drawerTarget]);
+  const pins = phone.pinned.map((id) => {
+    switch (id) {
+      case 'dice': return panelNodes.dice ? <Fragment key={id}>{panelNodes.dice}</Fragment> : null;
+      case 'barbarian': return <BarbarianChip key={id} g={g} onOpen={() => openDrawer('barbarian')} />;
+      case 'leader': return <LeaderChip key={id} g={g} room={room} you={you} onOpen={() => openDrawer('players')} />;
+      case 'log': return <LogChip key={id} g={g} room={room} onOpen={() => openDrawer('log')} />;
+    }
+    return null;
+  });
+  const pinnable = new Set<string>([...(present.has('dice') ? ['dice'] : []), ...(g.ck ? ['barbarian'] : []), 'leader', 'log']);
+  const handMini = compact && !tut && phone.handMini && mode.k === 'idle' && turn.phase !== 'setup';
+
+  const gameStyle: Record<string, string | undefined> = compact
+    ? { '--tray-h': trayH ? `${trayH}px` : undefined, '--wide-side': sideW ? `${sideW}px` : undefined }
+    : (panels.style as Record<string, string | undefined>);
+
+  const rulesBtn = (
+    <button className="icon-btn" onClick={() => setRulesOpen(true)} aria-label={t('rules.button')} data-tip={t('rules.button')}>
+      <svg viewBox="0 0 20 20" width={18} height={18} aria-hidden="true">
+        <path d="M3 4 Q7 2.5 10 4.5 Q13 2.5 17 4 V16 Q13 14.5 10 16.5 Q7 14.5 3 16 Z M10 4.5 V16.5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" />
+      </svg>
+      {!compact && <span>{t('rules.button')}</span>}
+    </button>
+  );
+  const customizeBtn = !tut && (
+    <button className="icon-btn" aria-pressed={editing} onClick={() => setEditing(!editing)} aria-label={t('lay.customize')} data-tip={t('lay.customize')}>
+      <svg viewBox="0 0 20 20" width={18} height={18} aria-hidden="true">
+        <rect x={2.5} y={2.5} width={6} height={15} rx={1.5} fill="none" stroke="currentColor" strokeWidth={1.8} />
+        <rect x={11.5} y={2.5} width={6} height={6.5} rx={1.5} fill="none" stroke="currentColor" strokeWidth={1.8} />
+        <rect x={11.5} y={11} width={6} height={6.5} rx={1.5} fill="none" stroke="currentColor" strokeWidth={1.8} />
+      </svg>
+    </button>
+  );
+
   return (
-    <div className={`game layout-${layout}${g.ck && !compact ? ' has-left' : ''}${tut ? ' tutorial' : ''}${drawer ? ' drawer-open' : ''}`} style={compact ? undefined : panels.style}>
+    <div className={`game layout-${layout}${leftColumn ? ' has-left' : ''}${!compact && !sideColumn ? ' no-side' : ''}${tut ? ' tutorial' : ''}${drawer ? ' drawer-open' : ''}${editing ? ' editing' : ''}`}
+      style={gameStyle}>
       <header className="topbar">
-        <div className={`status${yourMove ? ' mine' : ''}`} role="status">
-          <span className="status-text">{status}</span>
-          {countdown !== null && <span className="countdown">{t('ui.autoIn', { n: countdown })}</span>}
-        </div>
+        {editing && !compact ? (
+          <div className="panel layout-bar" role="status">
+            <span>{t('lay.hint')}</span>
+            <button className="mini" onClick={() => setLayout({ ...saved, desk: DEFAULTS.desk })}>{t('lay.reset')}</button>
+            <button className="mini primary" onClick={() => setEditing(false)}>{t('lay.done')}</button>
+          </div>
+        ) : (
+          <div className={`status${yourMove ? ' mine' : ''}`} role="status">
+            <span className="status-text">{status}</span>
+            {countdown !== null && <span className="countdown">{t('ui.autoIn', { n: countdown })}</span>}
+            {robberChoice && !pickNeeded && <button className="mini status-btn" onClick={() => setRobberPick(null)}>{t('rp.change')}</button>}
+          </div>
+        )}
         {!compact && <SoundToggles />}
+        {!compact && rulesBtn}
+        {!compact && customizeBtn}
         {compact && (
           <button className={`drawer-btn${drawer ? ' on' : ''}`} aria-expanded={drawer} aria-label={t('ui.more')} onClick={() => setDrawerOpen(!drawer)}>
             <svg viewBox="0 0 20 16" width={20} height={16} aria-hidden="true"><path d="M2 2h16M2 8h16M2 14h16" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" /></svg>
@@ -413,37 +537,32 @@ export default function GameScreen({ state }: { state: StateMsg }) {
         )}
       </header>
       {compact && <PlayerStrip g={g} room={room} you={you} onOpen={() => setDrawerOpen(true)} />}
-      {g.ck && !compact && (
-        <div className="left">
-          <DicePanel g={g} />
-          <BarbarianPanel g={g} />
-          <ImprovementsPanel g={g} colors={colors} canBuild={canBuild} onImprove={(track) => act({ type: 'improve', track })} />
-          {(turn.fleet || turn.crane) && turn.current === you && (
-            <section className="panel note">
-              {turn.fleet && <p>{t('ui.fleet', { r: t(`res.${turn.fleet}`) })}</p>}
-              {turn.crane && <p>{t('ui.crane')}</p>}
-            </section>
-          )}
-        </div>
+      {leftColumn && (
+        <DeskColumn col="left" className="left" ids={deskLeft} panels={panelNodes} editing={editing} drag={desk.drag} onGrip={desk.grip}
+          onStep={(id, dir) => desk.step(id, { left: deskLeft, right: deskRight }, dir)} />
       )}
       <main className="table">
-        {!compact && g.ck && <div className="splitter v left-split" data-tip={t('ui.resize')} {...panels.handle('left')} />}
-        {!compact && <div className="splitter v side-split" data-tip={t('ui.resize')} {...panels.handle('side')} />}
-        <Board g={g} colors={colors} mine={PLAYER_COLORS[colors[you]] ?? '#999'} names={room.seats.map((st) => st.name)} targets={targets} onPick={onPick} onPiece={onPiece} focus={tut?.focus} coarse={coarse} tight={compact} rollHot={rollFx.hot} />
-        {(!g.ck || compact) && (
+        {leftColumn && !editing && <div className="splitter v left-split" data-tip={t('ui.resize')} {...panels.handle('left')} />}
+        {sideColumn && !editing && <div className="splitter v side-split" data-tip={t('ui.resize')} {...panels.handle('side')} />}
+        <Board g={g} colors={colors} mine={PLAYER_COLORS[colors[you]] ?? '#999'} names={names} targets={targets} onPick={onPick} onPiece={onPiece} focus={tut?.focus} coarse={coarse} tight={compact} rollHot={rollFx.hot} />
+        {!compact && leftFloats && deskLeft.length > 0 && (
+          <div className="float-left">{deskLeft.map((id) => <Fragment key={id}>{panelNodes[id]}</Fragment>)}</div>
+        )}
+        {compact && (panelNodes.note || pins.some(Boolean)) && (
           <div className="float-left">
-            <DicePanel g={g} />
-            {(g.pieces.camelsLeft !== undefined || g.pieces.barbSupply !== undefined || (compact && (turn.fleet || turn.crane) && turn.current === you)) && (
-              <section className="panel note">
-                {g.pieces.camelsLeft !== undefined && <p>{t('ui.camelsLeft', { n: g.pieces.camelsLeft })}</p>}
-                {g.pieces.barbSupply !== undefined && <p>{t('ui.barbLeft', { n: g.pieces.barbSupply })}</p>}
-                {compact && turn.fleet && turn.current === you && <p>{t('ui.fleet', { r: t(`res.${turn.fleet}`) })}</p>}
-                {compact && turn.crane && turn.current === you && <p>{t('ui.crane')}</p>}
-              </section>
-            )}
+            {pins}
+            {panelNodes.note}
           </div>
         )}
+        {layout === 'wide' && (
+          <Grip className="grip-v side-grip" axis="x" dir={-1} label={t('lay.boardSize')} min={240}
+            value={() => sideW || (document.querySelector('.game .dock') as HTMLElement | null)?.offsetWidth || 320}
+            max={() => Math.round(window.innerWidth * 0.68)}
+            onChange={(v, done) => { if (done) { setLiveSide(null); setPhone({ sideW: v }); } else setLiveSide(v); }}
+            onReset={() => { setLiveSide(null); setPhone({ sideW: 0 }); }} />
+        )}
         {g.offers.length > 0 && <OffersPanel g={g} room={room} you={you} onCounter={(init) => setDialog({ k: 'trade', init })} />}
+        {pickNeeded && <RobberPick onPick={setRobberPick} />}
         {mode.k === 'knight' && knightSel && !mode.moving && (
           <div className="panel context">
             <p><b>{t('dlg.knight', { l: knightSel.level })}</b></p>
@@ -490,28 +609,38 @@ export default function GameScreen({ state }: { state: StateMsg }) {
           </div>
         )}
       </main>
-      {!compact && (
-        <aside className="side">
-          {tut && <Coach tut={tut} />}
-          <PlayersPanel g={g} room={room} you={you} />
-          <div className="splitter h players-split" data-tip={t('ui.resize')} {...panels.handle('players')} />
-          <LogChat g={g} room={room} chat={state.chat} you={you} />
-        </aside>
+      {layout === 'tall' && (
+        <Grip className="grip-h board-grip" axis="y" dir={-1} label={t('lay.boardSize')} min={140} snapZero={70}
+          value={() => trayH}
+          max={() => Math.max(0, ((document.querySelector('.game .table') as HTMLElement | null)?.offsetHeight ?? 0) + trayH - 190)}
+          onChange={(v, done) => { if (done) { setLiveTray(null); setPhone({ trayH: v }); } else setLiveTray(v); }}
+          onReset={() => { setLiveTray(null); setPhone({ trayH: 0 }); }} />
+      )}
+      {layout === 'tall' && trayH > 0 && drawerIds.length > 0 && (
+        <Tray ids={drawerIds} tab={phone.tab} panels={panelNodes} onTab={(id) => setPhone({ tab: id })} />
+      )}
+      {sideColumn && (
+        <DeskColumn col="right" className="side" ids={deskRight} panels={panelNodes} editing={editing} drag={desk.drag} onGrip={desk.grip}
+          onStep={(id, dir) => desk.step(id, { left: deskLeft, right: deskRight }, dir)}
+          head={tut && <Coach tut={tut} />}
+          after={(id, last) => (id === 'players' && !last ? <div className="splitter h players-split" data-tip={t('ui.resize')} {...panels.handle('players')} /> : null)} />
       )}
       {compact && drawer && (
         <div className="drawer" role="dialog" aria-label={t('ui.more')}>
           <div className="drawer-head">
             <SoundToggles />
-            <button className="mini" onClick={() => setDrawerOpen(false)} disabled={drawerFocus && !drawerOpen}>{t('ui.close')}</button>
+            <span className="drawer-tools">
+              {rulesBtn}
+              {customizeBtn}
+              <button className="mini" onClick={() => setDrawerOpen(false)} disabled={drawerFocus && !drawerOpen}>{t('ui.close')}</button>
+            </span>
           </div>
-          {g.ck && (
-            <>
-              <BarbarianPanel g={g} />
-              <ImprovementsPanel g={g} colors={colors} canBuild={canBuild} onImprove={(track) => act({ type: 'improve', track })} />
-            </>
+          {editing && (
+            <PhoneEditor pinned={phone.pinned} drawer={phone.drawer} present={new Set<string>([...present, ...pinnable])}
+              onPins={(p) => setPhone({ pinned: p })} onOrder={(d) => setPhone({ drawer: d })}
+              onReset={() => setLayout(updatePhone(saved, phoneKey, DEFAULTS[phoneKey]))} onDone={() => setEditing(false)} />
           )}
-          <PlayersPanel g={g} room={room} you={you} />
-          <LogChat g={g} room={room} chat={state.chat} you={you} />
+          {drawerIds.map((id) => <div key={id} className="drawer-slot" data-drawer={id}>{panelNodes[id]}</div>)}
         </div>
       )}
       {compact && tut && <Coach tut={tut} />}
@@ -529,8 +658,13 @@ export default function GameScreen({ state }: { state: StateMsg }) {
         setupShip={setupShip}
         setSetupShip={setSetupShip}
         held={rollFx.held}
+        mini={handMini}
+        onFold={compact && !tut ? (m) => setPhone({ handMini: m }) : undefined}
       />
       <FlyLayer flights={rollFx.flights} onLand={rollFx.landed} />
+      <DragLabel drag={desk.drag} />
+      <div className="sr-only" aria-live="polite">{desk.said}</div>
+      {rulesOpen && <RulesQuick settings={room.settings} players={g.players.length} onClose={() => setRulesOpen(false)} />}
 
       {task?.type === 'discard' && <DiscardDialog key={`d${g.log.length}`} g={g} count={task.count!} />}
       {task?.type === 'pick' && <PickDialog key={`p${g.log.length}`} g={g} count={task.count!} reason={task.reason} />}

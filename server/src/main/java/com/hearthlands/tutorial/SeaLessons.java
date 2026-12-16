@@ -186,9 +186,9 @@ final class SeaLessons {
                     int from = st.movableShips(LEARNER).get(0);
                     return a("type", "moveShip", "from", from, "to", st.shipTargets(LEARNER, from).get(0));
                 })
-                .info("Cướp biển: khi tung 7 (hoặc dùng Hiệp sĩ), bạn chọn di chuyển trộm hoặc cướp biển. Cướp biển đứng trên ô biển, chặn đóng và dời thuyền quanh đó, "
+                .info("Cướp biển: khi tung 7 (hoặc dùng Hiệp sĩ), bạn chọn trước sẽ dời trộm hay cướp biển, rồi mới chọn ô. Cướp biển đứng trên ô biển, chặn đóng và dời thuyền quanh đó, "
                                 + "và cho bạn lấy 1 lá của một người có thuyền cạnh ô ấy.",
-                        "The pirate: on a 7 (or a Knight) you move either the robber or the pirate. The pirate sits on a sea tile, blocks building and moving ships around it, "
+                        "The pirate: on a 7 (or a Knight) you first choose whether to move the robber or the pirate, then pick its tile. The pirate sits on a sea tile, blocks building and moving ships around it, "
                                 + "and lets you steal from someone with a ship next to it.")
                 .focus(st -> st.g.pirate >= 0 ? Focus.h(st.g.pirate) : Focus.none())
                 .act("Kết thúc lượt.", "End your turn.", Want.of("endTurn"))
@@ -196,10 +196,11 @@ final class SeaLessons {
                 .act("Tới lượt bạn và bạn sẽ tung ra 7. Bấm Tung xúc xắc.", "Your turn, and it's going to be a 7. Press Roll dice.", Want.of("roll"))
                 .enter(st -> st.dice(5, 2))
                 .focus(st -> Focus.ui("roll"))
-                .act("Lần này hãy di chuyển cướp biển: chọn một ô biển cạnh thuyền của đối thủ.", "This time move the pirate: choose a sea tile next to an opponent's ship.",
+                .act("Lần này hãy di chuyển cướp biển: bấm Dời cướp biển, rồi chọn một ô biển cạnh thuyền của đối thủ.",
+                        "This time move the pirate: press Move the pirate, then choose a sea tile next to an opponent's ship.",
                         Want.of("robber").check((a, st) -> st.pirateHexes().contains(num(a, "hex"))))
-                .hint("Chọn một ô biển (không phải ô đất).", "Choose a sea tile (not a land tile).")
-                .focus(st -> Focus.h(pirateTargets(st)))
+                .hint("Bấm Dời cướp biển rồi chọn một ô biển (không phải ô đất).", "Press Move the pirate, then choose a sea tile (not a land tile).")
+                .focus(st -> Focus.h(pirateTargets(st)).andUi("pick-pirate"))
                 .solve(st -> st.robberMove(LEARNER, pirateTargets(st)))
                 .quiz("Thuyền nào KHÔNG được dời?", "Which ship can NOT be moved?")
                 .right("Thuyền nằm giữa làng của bạn và một thuyền khác", "A ship between your settlement and another ship")

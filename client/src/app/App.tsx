@@ -7,6 +7,7 @@ import Home from '../features/home/Home';
 import Lobby from '../features/lobby/Lobby';
 import GameScreen from '../features/game/GameScreen';
 import TutorialMenu from '../features/tutorial/TutorialMenu';
+import RulesBook from '../features/rules/RulesBook';
 import { GUIDE_CODES } from '../features/tutorial/codes';
 
 export default function App() {
@@ -14,7 +15,9 @@ export default function App() {
   const theme = useTheme();
   const { connected, state, error } = useStore();
   const [toast, setToast] = useState<string | null>(null);
-  const [learning, setLearning] = useState(false);
+  // Pages before joining a table: home, the lesson menu (optionally opened on one mode) or the rules book.
+  const [page, setPage] = useState<{ at: 'home' | 'learn' | 'rules'; mode?: string }>(() => ({ at: /^#[a-zA-Z]+$/.test(location.hash) && !location.search.includes('room') ? 'rules' : 'home' }));
+  const learning = page.at === 'learn';
   const preferred = usePreferredTheme();
 
   // At a table everyone sees the look its host chose; the lesson menu previews the learner's pick;
@@ -34,7 +37,9 @@ export default function App() {
     <>
       <div key={theme.id} className="themed">
         {!state ? (
-          learning ? <TutorialMenu onBack={() => setLearning(false)} /> : <Home connected={connected} onLearn={() => setLearning(true)} />
+          page.at === 'learn' ? <TutorialMenu initial={page.mode} onBack={() => setPage({ at: 'home' })} />
+          : page.at === 'rules' ? <RulesBook onBack={() => setPage({ at: 'home' })} onLearn={(mode) => setPage({ at: 'learn', mode })} />
+          : <Home connected={connected} onLearn={() => setPage({ at: 'learn' })} onRules={() => setPage({ at: 'rules' })} />
         ) : !state.room.started ? <Lobby state={state} /> : <GameScreen state={state} />}
       </div>
       {state && !connected && <div className="banner">{t('ui.reconnecting')}</div>}

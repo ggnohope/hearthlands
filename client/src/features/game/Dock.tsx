@@ -3,6 +3,7 @@ import { t } from '../../shared/i18n';
 import { act } from '../../shared/net';
 import { Bridge, City, Knight, PLAYER_COLORS, RES_COLORS, ResIcon, Road, Settlement, Ship } from '../../theme/art';
 import { canAfford, COSTS, COMMODITIES, RESOURCES, TRACK_COMMODITY, TRACKS } from './rules';
+import GameCard from './GameCard';
 
 export type BuildWhat = 'road' | 'ship' | 'bridge' | 'settlement' | 'city' | 'wall' | 'knight';
 
@@ -29,9 +30,13 @@ interface Props {
   setSetupShip: (v: boolean) => void;
   /** Cards from the last roll still flying in (see RollFx); shown once they land. */
   held?: Record<string, number>;
+  /** Phones: the hand is folded to one row (resource counts and the main button). */
+  mini?: boolean;
+  /** Phones: fold or unfold the hand; absent where folding is not offered. */
+  onFold?: (mini: boolean) => void;
 }
 
-export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, openFish, openBoot, openGoldBuy, setupShip, setSetupShip, held = {} }: Props) {
+export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, openFish, openBoot, openGoldBuy, setupShip, setSetupShip, held = {}, mini, onFold }: Props) {
   const me = g.me!;
   const L = g.legal ?? {};
   const turn = g.turn;
@@ -45,10 +50,11 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
   const free = mainTurn && turn.freeRoads > 0;
   const types = ck ? [...RESOURCES, ...COMMODITIES] : RESOURCES;
   const setupToggle = turn.phase === 'setup' && myTurn && turn.setupStep === 'road' && (L.ships?.length ?? 0) > 0;
-  const showActions = setupToggle || (turn.phase === 'roll' && myTurn && noTasks) || canBuild || mode.k !== 'idle' || (turn.phase === 'main' && noTasks);
+  const showActions = setupToggle || (turn.phase === 'roll' && myTurn && noTasks) || canBuild || mode.k !== 'idle';
 
   const devGroups = groupCards(me.dev);
   const newGroups = groupCards(me.devNew);
+  const progressGroups = groupCards(me.progress);
   const devPlayable = (c: string) =>
     c !== 'vp' && myTurn && noTasks && !turn.devPlayed && (turn.phase === 'main' || (turn.phase === 'roll' && c === 'knight'));
   const progressPlayable = (c: string) =>
@@ -106,9 +112,44 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
     );
   };
 
+  const foldBtn = onFold && (
+    <button className="fold-btn mini" aria-expanded={!mini} aria-label={t(mini ? 'lay.unfold' : 'lay.fold')} data-tip={t(mini ? 'lay.unfold' : 'lay.fold')}
+      onClick={() => onFold(!mini)}>
+      <svg viewBox="0 0 16 10" width={14} height={9} aria-hidden="true">
+        <path d={mini ? 'M2 8 L8 2 L14 8' : 'M2 2 L8 8 L14 2'} fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  );
+
+  if (mini) {
+    return (
+      <div className="dock mini">
+        <section className="panel hand-mini" aria-label={t('ui.hand')} data-tut="hand">
+          {foldBtn}
+          <div className="mini-res">
+            {types.map((r) => {
+              const n = Math.max(0, (me.hand[r as Res] ?? 0) - (held[r] ?? 0));
+              return (
+                <span key={r} data-res={r} className={n ? '' : 'empty'} data-tip={resTip(r, n)}>
+                  <ResIcon r={r} size={16} /><b>{n}</b>
+                </span>
+              );
+            })}
+          </div>
+          <div className="mini-act">
+            {turn.phase === 'roll' && myTurn && noTasks && <button className="primary" data-tut="roll" onClick={() => act({ type: 'roll' })}>{t('act.roll')}</button>}
+            {mainTurn && <button className="primary" data-tut="end" onClick={() => act({ type: 'endTurn' })}>{t('act.end')}</button>}
+            {sbTurn && <button className="primary" data-tut="pass" onClick={() => act({ type: 'sbPass' })}>{t('act.pass')}</button>}
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="dock">
       <section className="panel hand" aria-label={t('ui.hand')} data-tut="hand">
+        {foldBtn}
         <div className="res-cards">
           {types.map((r) => {
             const n = Math.max(0, (me.hand[r as Res] ?? 0) - (held[r] ?? 0));
@@ -139,22 +180,13 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
         {(devGroups.length > 0 || newGroups.length > 0 || me.progress.length > 0) && (
           <div className="play-cards" data-tut="cards">
             {devGroups.map(([c, n]) => (
-              <button key={c} data-tut={`card-${c}`} className={`play-card dev-${c}`} disabled={!devPlayable(c)} onClick={() => onCard(c, 'dev')} data-tip={`${t(`dev.${c}`)}\n${t(`devd.${c}`)}`}>
-                <b>{t(`dev.${c}`)}</b>
-                {n > 1 && <span className="count">×{n}</span>}
-              </button>
+              <GameCard key={c} id={c} kind="dev" count={n} tut={`card-${c}`} disabled={!devPlayable(c)} onClick={() => onCard(c, 'dev')} />
             ))}
             {newGroups.map(([c, n]) => (
-              <button key={`new-${c}`} className="play-card fresh" disabled data-tip={`${t(`dev.${c}`)}\n${t(`devd.${c}`)}\n${t('ui.newCard')}`}>
-                <b>{t(`dev.${c}`)}</b>
-                <span className="count">{n > 1 ? `×${n} ` : ''}{t('ui.newCard')}</span>
-              </button>
+              <GameCard key={`new-${c}`} id={c} kind="dev" count={n} fresh disabled />
             ))}
-            {me.progress.map((c, i) => (
-              <button key={`${c}-${i}`} data-tut={`card-${c}`} className={`play-card prog-${progTrack(c)}`} disabled={!progressPlayable(c)} onClick={() => onCard(c, 'progress')} data-tip={`${t(`prog.${c}`)}\n${t(`progd.${c}`)}`}>
-                <b>{t(`prog.${c}`)}</b>
-                <small>{t(`progd.${c}`)}</small>
-              </button>
+            {progressGroups.map(([c, n]) => (
+              <GameCard key={`p-${c}`} id={c} kind="progress" count={n} tut={`card-${c}`} disabled={!progressPlayable(c)} onClick={() => onCard(c, 'progress')} />
             ))}
           </div>
         )}
@@ -183,7 +215,8 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
           </div>
         )}
         <div className="turn-buttons">
-          {turn.phase === 'main' && noTasks && <button data-tut="trade" onClick={openTrade}>{t('act.trade')}</button>}
+          {/* Off-turn players don't open trades: they counter an offer from its card on the trading table. */}
+          {mainTurn && <button data-tut="trade" onClick={openTrade}>{t('act.trade')}</button>}
           {mainTurn && g.players[you].boot && <button data-tut="boot" onClick={openBoot}>{t('act.giveBoot')}</button>}
           {mode.k !== 'idle' && <button onClick={() => setMode({ k: 'idle' })}>{t('act.cancel')}</button>}
           {mainTurn && <button className="primary" data-tut="end" onClick={() => act({ type: 'endTurn' })}>{t('act.end')}</button>}
@@ -198,11 +231,4 @@ function groupCards(cards: string[]): [string, number][] {
   const m = new Map<string, number>();
   cards.forEach((c) => m.set(c, (m.get(c) ?? 0) + 1));
   return [...m.entries()];
-}
-
-const SCIENCE = ['alchemist', 'inventor', 'crane', 'engineer', 'irrigation', 'medicine', 'mining', 'printer', 'roadBuilding', 'smith'];
-const TRADE = ['commercialHarbor', 'masterMerchant', 'merchant', 'merchantFleet', 'resourceMonopoly', 'tradeMonopoly'];
-
-function progTrack(c: string) {
-  return SCIENCE.includes(c) ? 'science' : TRADE.includes(c) ? 'trade' : 'politics';
 }

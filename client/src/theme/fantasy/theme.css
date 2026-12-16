@@ -78,4 +78,4 @@
 :root[data-theme='fantasy'] .home-art .islet { filter: drop-shadow(0 18px 24px rgba(8, 26, 30, 0.45)); }
 :root[data-theme='fantasy'] .preview-box { border-radius: 12px; }
 :root[data-theme='fantasy'] .toast { background: var(--ink); color: var(--paper); }
-:root[data-theme='fantasy'] .play-card { background-image: var(--grain); }
+:root[data-theme='fantasy'] .gcard { background-image: var(--grain), linear-gradient(color-mix(in srgb, var(--tc) 16%, var(--paper-hi)), color-mix(in srgb, var(--tc) 16%, var(--paper-hi))); }

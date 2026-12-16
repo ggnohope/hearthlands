@@ -3,7 +3,8 @@ import type { Bag, GameJ, Res, RoomJ, TaskJ } from '../../shared/types';
 import { t } from '../../shared/i18n';
 import { act, send } from '../../shared/net';
 import { Die } from './Panels';
-import { PLAYER_COLORS, RES_COLORS, ResIcon, TRACK_COLORS } from '../../theme/art';
+import { PLAYER_COLORS, RES_COLORS, ResIcon, TrackGlyph, TRACK_COLORS } from '../../theme/art';
+import GameCard from './GameCard';
 import { bagTotal, COMMODITIES, RESOURCES, TRACKS } from './rules';
 
 export function Modal({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean }) {
@@ -123,19 +124,31 @@ export function ProgressPickDialog({ g }: { g: GameJ }) {
   return (
     <Chooser
       title={t('dlg.progressPick')}
-      options={TRACKS.map((tr, i) => ({ id: i, label: t(`track.${tr}`), color: TRACK_COLORS[i], disabled: !g.ck?.decks[i] }))}
+      options={TRACKS.map((tr, i) => ({
+        id: i, label: t(`track.${tr}`), color: TRACK_COLORS[i], disabled: !g.ck?.decks[i],
+        icon: <TrackGlyph track={tr} size={34} fill="var(--paper-hi)" />, hint: t('ui.deckLeft', { n: g.ck?.decks[i] ?? 0 }),
+      }))}
       onPick={(id) => act({ type: 'progressPick', track: id })}
     />
   );
 }
 
+/** A grid of progress cards to pick one from (discarding over the limit). */
+function CardChooser({ title, hint, cards, onPick }: { title: string; hint?: string; cards: string[]; onPick: (card: string) => void }) {
+  return (
+    <Modal title={title} wide>
+      {hint && <p>{hint}</p>}
+      <div className="gcard-grid">
+        {cards.map((c, i) => <GameCard key={`${i}:${c}`} id={c} kind="progress" full onClick={() => onPick(c)} />)}
+      </div>
+    </Modal>
+  );
+}
+
 export function ProgressDiscardDialog({ g }: { g: GameJ }) {
   return (
-    <Chooser
-      title={t('dlg.progressDiscard')}
-      options={g.me!.progress.map((c, i) => ({ id: `${i}:${c}`, label: t(`prog.${c}`), hint: t(`progd.${c}`) }))}
-      onPick={(id) => act({ type: 'progressDiscard', card: String(id).split(':')[1] })}
-    />
+    <CardChooser title={t('dlg.progressDiscard')} cards={g.me!.progress}
+      onPick={(card) => act({ type: 'progressDiscard', card })} />
   );
 }
 
@@ -177,13 +190,10 @@ export function TakeDialog({ g, room, task }: { g: GameJ; room: RoomJ; task: Tas
 }
 
 export function TakeProgressDialog({ room, task }: { room: RoomJ; task: TaskJ }) {
+  const from = room.seats[task.from ?? 0]?.name;
   return (
-    <Chooser
-      title={t('dlg.takeProgress', { p: room.seats[task.from ?? 0]?.name })}
-      hint={t('dlg.takeHint', { p: room.seats[task.from ?? 0]?.name })}
-      options={(task.cards ?? []).map((c, i) => ({ id: `${i}:${c}`, label: t(`prog.${c}`), hint: t(`progd.${c}`) }))}
-      onPick={(id) => act({ type: 'takeProgress', card: String(id).split(':')[1] })}
-    />
+    <CardChooser title={t('dlg.takeProgress', { p: from })} hint={t('dlg.takeHint', { p: from })} cards={task.cards ?? []}
+      onPick={(card) => act({ type: 'takeProgress', card })} />
   );
 }
 
