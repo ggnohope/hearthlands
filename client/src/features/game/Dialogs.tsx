@@ -432,7 +432,7 @@ export function FishDialog({ g, room, onClose, onRoad }: { g: GameJ; room: RoomJ
   return (
     <Chooser
       title={t('dlg.fish')}
-      hint={t('dlg.fishHave', { n: total })}
+      hint={t('dlg.fishHave', { n: total, k: me.fish.length })}
       options={[2, 3, 4, 5, 7].map((c) => ({ id: c, label: t(`fish.${c}`), hint: `${c}`, disabled: total < c || (c === 2 && g.robber < 0) }))}
       onPick={(id) => {
         const c = Number(id);

@@ -45,7 +45,8 @@ export function PlayersPanel({ g, room, you, onKick }: { g: GameJ; room: RoomJ; 
               <Stat tip={`${t('ui.road')}: ${p.roadLen}`} icon={<RoadGlyph />} n={p.roadLen} />
               {ck && <Stat tip={`${t('ui.strength')}: ${p.strength}`} icon={<Shield />} n={p.strength ?? 0} />}
               {ck && <Stat tip={`${t('ui.progress')}: ${p.progress}`} icon={<CardGlyph dev />} n={p.progress ?? 0} />}
-              {p.fish > 0 && <Stat tip={t('act.fish')} icon={<ResIcon r="fish" size={15} />} n={p.fish} />}
+              {p.fish > 0 && <Stat tip={p.seat === you && g.me ? t('ui.fishMine', { n: p.fish, total: g.me.fish.reduce((a, b) => a + b, 0) }) : t('ui.fishTokens', { n: p.fish })}
+                icon={<ResIcon r="fish" size={15} />} n={p.fish} />}
               {p.gold !== undefined && <Stat tip={`${t('ui.gold')}: ${p.gold}`} icon={<ResIcon r="gold" size={15} />} n={p.gold} />}
               {p.prisoners !== undefined && <Stat tip={t('ui.prisoners')} icon={<Shield />} n={p.prisoners} />}
             </div>
@@ -269,8 +270,15 @@ export function ImprovementsPanel({ g, colors, names, canBuild, onImprove }: { g
               ))}
             </ol>
             <p className="impr-status">
-              <b>{lvl ? t(`bld.${tr}.${lvl}`) : t('ui.notBuilt')}</b>
-              {next > 0 && <span> → {next === 3 ? t(`track.${tr}.ab`) : t(`bld.${tr}.${next}`)}</span>}
+              <span>
+                <b>{lvl ? t(`bld.${tr}.${lvl}`) : t('ui.notBuilt')}</b>
+                {next > 0 && <span> → {next === 3 ? t(`track.${tr}.ab`) : t(`bld.${tr}.${next}`)}</span>}
+              </span>
+              {lvl > 0 && (
+                <span className="impr-draw" data-tip={t('impr.drawTip', { track: t(`track.${tr}`), n: lvl + 1 })}>
+                  {t('impr.draw', { n: lvl + 1 })}
+                </span>
+              )}
             </p>
           </div>
         );

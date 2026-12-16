@@ -170,10 +170,11 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
             </button>
           )}
           {g.me!.fish.length > 0 && (
-            <button className="res-card fish" data-tut="fish" onClick={openFish} disabled={!mainTurn} data-tip={t('dlg.fish')}>
+            <button className="res-card fish" data-tut="fish" onClick={openFish} disabled={!mainTurn}
+              data-tip={`${t('dlg.fish')}\n${t('ui.fishMine', { n: me.fish.length, total: me.fish.reduce((a, b) => a + b, 0) })}`}>
               <ResIcon r="fish" size={28} />
               <b>{me.fish.reduce((a, b) => a + b, 0)}</b>
-              <small>{t('act.fish')}</small>
+              <small>{t('ui.fishCard', { n: me.fish.length })}</small>
             </button>
           )}
         </div>

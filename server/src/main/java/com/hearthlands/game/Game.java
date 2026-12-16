@@ -1290,8 +1290,9 @@ public class Game {
         return deadEnd(o, e, ed.a) || deadEnd(o, e, ed.b);
     }
 
+    /** Rulebook: an open road has no road, knight, city or settlement of its own color at one end. */
     private boolean deadEnd(int o, int e, int v) {
-        if (vOwner[v] == o) return false;
+        if (vOwner[v] == o || kOwner[v] == o) return false;
         for (int x : b.vertex(v).edges) if (x != e && eOwner[x] == o) return false;
         return true;
     }
@@ -2161,6 +2162,7 @@ public class Game {
         }
         for (int f : payment) p.fish.remove(Integer.valueOf(f));
         fishDiscard.addAll(payment);
+        log("fishSpent", "player", seat, "cost", cost);
         switch (cost) {
             case 2 -> robber = -1;
             case 3 -> {
@@ -2175,7 +2177,6 @@ public class Game {
                 else p.devNew.add(devDeck.remove(devDeck.size() - 1));
             }
         }
-        log("fishSpent", "player", seat, "cost", cost);
     }
 
     private void giveBoot(int seat, int to) {
