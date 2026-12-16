@@ -194,6 +194,9 @@ async function main() {
     const task = gs.pending.find((p) => p.active && p.player !== vSeat);
     if (task) {
       const me = seatOf(task.player);
+      // The host can hear of the task before its owner does: wait for the owner's own view of it.
+      await me.until((st) => st.game.pending.some((p) => p.active && p.player === task.player && p.type === task.type)
+        && (task.type !== 'robber' || st.game.legal?.robberHexes?.length), `${task.type} on its owner's page`);
       if (task.type === 'robber') {
         const legal = me.state.game.legal;
         const hex = legal.robberHexes[0];
