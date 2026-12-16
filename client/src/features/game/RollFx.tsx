@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import type { GameJ } from '../../shared/types';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { GameJ, LogJ } from '../../shared/types';
 import { play } from '../../shared/sound';
 import { RES_COLORS, ResIcon } from '../../theme/art';
 
@@ -7,15 +7,19 @@ import { RES_COLORS, ResIcon } from '../../theme/art';
  * After a roll: the tiles with that number flash on the board, then each card they produced flies
  * from its tile to whoever got it (your own cards land on the matching card in your hand, other
  * players' on their row). Amounts come from the server's log, so bank shortages are respected.
+ * Trades fly the same way: a bank trade sends the cards given to the middle of the board and the
+ * card bought back, a trade between players swaps the cards between their rows (or your hand).
  */
 
 export interface RollHot { key: number; hexes: number[]; blocked: number[] }
-interface Flight { id: number; r: string; x: number; y: number; dx: number; dy: number; delay: number; to: Element; mine: boolean; sound: boolean }
+/** mine: the card lands in your hand (it is held back from the hand until then). to: pulses on landing. */
+interface Flight { id: number; batch: number; r: string; x: number; y: number; dx: number; dy: number; delay: number; to: Element | null; mine: boolean; sound: boolean }
+type Counts = Record<string, number>;
 
 const TERRAIN: Record<string, [string, string?]> = {
   hills: ['brick'], forest: ['lumber', 'paper'], pasture: ['wool', 'cloth'], fields: ['grain'], mountains: ['ore', 'coin'],
 };
-const HOT_MS = 1700, FLY_AT = 900, FLY_MS = 820, STAGGER = 85, MAX_FLIGHTS = 20;
+const HOT_MS = 1700, FLY_AT = 900, FLY_MS = 820, STAGGER = 85, MAX_FLIGHTS = 20, TRADE_STAGGER = 110;
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const shown = (el: Element | null) => {
@@ -26,6 +30,25 @@ const shown = (el: Element | null) => {
 const centre = (el: Element) => {
   const b = el.getBoundingClientRect();
   return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+};
+/** Where a player's cards of one type are on screen: your own hand, else that player's row. */
+const seatEl = (seat: number, you: number, r: string) => {
+  const own = seat === you ? document.querySelector(`.dock [data-res="${r}"]`) : null;
+  return shown(own) ? own : [...document.querySelectorAll(`[data-seat="${seat}"]`)].find(shown) ?? null;
+};
+/** The bank has no place of its own on screen: it is the middle of the table. */
+const bankEl = () => {
+  const el = document.querySelector('.board-wrap');
+  return shown(el) ? el : null;
+};
+const add = (a: Counts, b: Counts, sign: 1 | -1) => {
+  const out = { ...a };
+  for (const [r, n] of Object.entries(b)) {
+    const v = (out[r] ?? 0) + sign * n;
+    if (v > 0) out[r] = v;
+    else delete out[r];
+  }
+  return out;
 };
 
 /** The tile from which each card a player got came: one entry per card the rules give. */
@@ -53,21 +76,36 @@ export function useRollFx(g: GameJ, you: number) {
   const [hot, setHot] = useState<RollHot | null>(null);
   const [flights, setFlights] = useState<Flight[]>([]);
   /** Your cards still in the air, by type: the hand shows them only once they land. */
-  const [held, setHeld] = useState<Record<string, number>>({});
+  const [held, setHeld] = useState<Counts>({});
+  /** What each batch (a roll or a trade, keyed by its log id) still holds back, so batches never clear each other. */
+  const holds = useRef(new Map<number, Counts>());
   const seen = useRef(-1);
-  const heldFor = useRef(0);
   const timers = useRef<number[]>([]);
   const later = (fn: () => void, ms: number) => timers.current.push(window.setTimeout(fn, ms));
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
-  useEffect(() => {
-    const last = g.log.length ? g.log[g.log.length - 1].id : 0;
-    if (seen.current < 0 || last < seen.current) {
-      seen.current = last; // the first state (or a restarted lesson) is history, not news
-      return;
-    }
-    const fresh = g.log.filter((e) => e.id > seen.current);
-    seen.current = last;
+  const hold = (batch: number, c: Counts) => {
+    if (!Object.keys(c).length) return;
+    holds.current.set(batch, add(holds.current.get(batch) ?? {}, c, 1));
+    setHeld((h) => add(h, c, 1));
+  };
+  /** Lets go of some of a batch's cards (all it still holds when c is left out). */
+  const release = (batch: number, c?: Counts) => {
+    const left = holds.current.get(batch);
+    if (!left) return;
+    const out: Counts = {};
+    for (const [r, n] of Object.entries(c ?? left)) out[r] = Math.min(n, left[r] ?? 0);
+    const rest = add(left, out, -1);
+    if (Object.keys(rest).length) holds.current.set(batch, rest);
+    else holds.current.delete(batch);
+    setHeld((h) => add(h, out, -1));
+  };
+  const flight = (batch: number, i: number, r: string, from: Element, to: Element, delay: number, mine: boolean, sound: boolean, pulse = true): Flight => {
+    const s = centre(from), d = centre(to);
+    return { id: batch * 100 + i, batch, r, x: s.x, y: s.y, dx: d.x - s.x, dy: d.y - s.y, delay, to: pulse ? to : null, mine, sound };
+  };
+
+  const rollFx = (fresh: LogJ[]) => {
     const roll = [...fresh].reverse().find((e) => e.k === 'rolled' && Array.isArray(e.dice));
     if (!roll) return;
     const [a, b] = roll.dice as number[];
@@ -85,7 +123,7 @@ export function useRollFx(g: GameJ, you: number) {
     for (const e of fresh) {
       if (e.k !== 'produced' || e.id < roll.id) continue;
       const seat = e.player as number;
-      for (const [r, n] of Object.entries((e.cards ?? {}) as Record<string, number>)) {
+      for (const [r, n] of Object.entries((e.cards ?? {}) as Counts)) {
         const from = sources(g, live, seat, r);
         for (let i = 0; i < n && from.length; i++) plan.push({ seat, r, hex: from[i % from.length] });
       }
@@ -96,38 +134,77 @@ export function useRollFx(g: GameJ, you: number) {
       if (mine.length) play('collect');
       return;
     }
-    const hold: Record<string, number> = {};
-    for (const p of mine) hold[p.r] = (hold[p.r] ?? 0) + 1;
-    heldFor.current = roll.id;
-    setHeld(hold);
-    // Never leave the hand short, but only clear what this roll held back.
-    later(() => heldFor.current === roll.id && setHeld({}), HOT_MS + FLY_AT + FLY_MS + STAGGER * MAX_FLIGHTS);
+    const need: Counts = {};
+    for (const p of mine) need[p.r] = (need[p.r] ?? 0) + 1;
+    hold(roll.id, need);
+    // Never leave the hand short.
+    later(() => release(roll.id), HOT_MS + FLY_AT + FLY_MS + STAGGER * MAX_FLIGHTS);
 
     later(() => {
       const list: Flight[] = [];
       let sounds = 0;
       for (const p of plan.slice(0, MAX_FLIGHTS)) {
         const tile = document.querySelector(`.roll-fx [data-hex="${p.hex}"]`);
-        const own = p.seat === you ? document.querySelector(`.dock [data-res="${p.r}"]`) : null;
-        const to = shown(own) ? own! : [...document.querySelectorAll(`[data-seat="${p.seat}"]`)].find(shown);
+        const to = seatEl(p.seat, you, p.r);
         if (!tile || !to || !shown(tile)) continue;
-        const s = centre(tile), d = centre(to);
-        const id = roll.id * 100 + list.length;
         const sound = p.seat === you && sounds++ < 4;
-        list.push({ id, r: p.r, x: s.x, y: s.y, dx: d.x - s.x, dy: d.y - s.y, delay: list.length * STAGGER, to, mine: p.seat === you, sound });
+        list.push(flight(roll.id, list.length, p.r, tile, to, list.length * STAGGER, p.seat === you, sound));
       }
       // Cards with nowhere visible to fly (say the hand is scrolled away) land at once.
-      const flying: Record<string, number> = {};
+      const flying: Counts = {};
       for (const f of list) if (f.mine) flying[f.r] = (flying[f.r] ?? 0) + 1;
-      if (heldFor.current === roll.id) setHeld(flying);
+      release(roll.id, add(need, flying, -1));
       if (!list.some((f) => f.mine) && mine.length) play('collect');
       setFlights((fs) => [...fs, ...list]);
     }, FLY_AT);
+  };
+
+  /** Bank trade: the cards given fly to the middle of the table, then the card bought flies back. Player trade: a swap. */
+  const tradeFx = (e: LogJ) => {
+    const legs: { r: string; from: number | 'bank'; to: number | 'bank'; delay: number }[] = [];
+    if (e.k === 'bankTrade') {
+      const n = Number(e.count) || 0;
+      for (let i = 0; i < n; i++) legs.push({ r: e.give as string, from: e.player as number, to: 'bank', delay: i * TRADE_STAGGER });
+      legs.push({ r: e.get as string, from: 'bank', to: e.player as number, delay: n * TRADE_STAGGER + FLY_MS * 0.6 });
+    } else {
+      const a = e.player as number, b = e.with as number;
+      const cards = (bag: unknown) => Object.entries((bag ?? {}) as Counts).flatMap(([r, n]) => Array<string>(n).fill(r));
+      cards(e.give).forEach((r, i) => legs.push({ r, from: a, to: b, delay: i * TRADE_STAGGER }));
+      cards(e.get).forEach((r, i) => legs.push({ r, from: b, to: a, delay: i * TRADE_STAGGER + TRADE_STAGGER / 2 }));
+    }
+    const at = (side: number | 'bank', r: string) => (side === 'bank' ? bankEl() : seatEl(side, you, r));
+    const list: Flight[] = [];
+    let sounds = 0;
+    for (const l of legs.slice(0, MAX_FLIGHTS)) {
+      const from = at(l.from, l.r), to = at(l.to, l.r);
+      if (!from || !to) continue;
+      const mine = l.to === you;
+      list.push(flight(e.id, list.length, l.r, from, to, l.delay, mine, mine && sounds++ < 1, l.to !== 'bank'));
+    }
+    if (!list.length) return;
+    const need: Counts = {};
+    for (const f of list) if (f.mine) need[f.r] = (need[f.r] ?? 0) + 1;
+    hold(e.id, need);
+    later(() => release(e.id), Math.max(...list.map((f) => f.delay)) + FLY_MS + 500);
+    setFlights((fs) => [...fs, ...list]);
+  };
+
+  // A layout effect, so cards flying to your hand are held back before the new count is painted.
+  useLayoutEffect(() => {
+    const last = g.log.length ? g.log[g.log.length - 1].id : 0;
+    if (seen.current < 0 || last < seen.current) {
+      seen.current = last; // the first state (or a restarted lesson) is history, not news
+      return;
+    }
+    const fresh = g.log.filter((e) => e.id > seen.current);
+    seen.current = last;
+    if (!reducedMotion()) for (const e of fresh) if (e.k === 'bankTrade' || e.k === 'traded') tradeFx(e);
+    rollFx(fresh);
   }, [g.log]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const landed = (f: Flight) => {
     setFlights((fs) => fs.filter((x) => x.id !== f.id));
-    if (f.mine) setHeld((h) => ({ ...h, [f.r]: Math.max(0, (h[f.r] ?? 0) - 1) }));
+    if (f.mine) release(f.batch, { [f.r]: 1 });
   };
   return { hot, flights, held, landed };
 }
@@ -157,7 +234,7 @@ function Fly({ f, onLand }: { f: Flight; onLand: (f: Flight) => void }) {
       { duration: FLY_MS, delay: f.delay, easing: 'cubic-bezier(.45,.05,.55,.95)', fill: 'both' },
     );
     anim.onfinish = () => {
-      f.to.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.14)' }, { transform: 'scale(1)' }], { duration: 340, easing: 'ease-out' });
+      f.to?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.14)' }, { transform: 'scale(1)' }], { duration: 340, easing: 'ease-out' });
       if (f.sound) play('collect');
       onLand(f);
     };

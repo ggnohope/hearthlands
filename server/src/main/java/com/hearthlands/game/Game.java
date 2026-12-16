@@ -925,6 +925,14 @@ public class Game {
         if (accept) need(players[seat].hand.has(o.get), "cant_afford");
         if (accept && o.to == seat) executeTrade(o, seat);
         else o.responses.put(seat, accept);
+        // Nobody left who could take it: close it instead of leaving it on the table.
+        boolean allDeclined = o.to >= 0
+                ? Boolean.FALSE.equals(o.responses.get(o.to))
+                : o.responses.size() == n - 1 && !o.responses.containsValue(true);
+        if (!accept && allDeclined) {
+            offers.remove(o);
+            log("offerDeclined", "player", o.from, "to", o.to >= 0 ? o.to : null);
+        }
     }
 
     private void confirmTrade(int seat, int id, int with) {
@@ -942,8 +950,26 @@ public class Game {
         b.hand.add(o.give);
         b.hand.sub(o.get);
         a.hand.add(o.get);
-        offers.remove(o);
+        closeThread(o);
         log("traded", "player", o.from, "with", with, "give", o.give.toJson(), "get", o.get.toJson());
+    }
+
+    /**
+     * A trade settles its whole negotiation: the offer taken, the offers it answered (up the
+     * counter-offer chain) and every other answer to any of them. Unrelated offers stay open.
+     */
+    private void closeThread(Offer taken) {
+        Set<Integer> thread = new HashSet<>();
+        thread.add(taken.id);
+        for (int up = taken.replyTo; up >= 0 && thread.add(up); ) {
+            int id = up;
+            up = offers.stream().filter(o -> o.id == id).findFirst().map(o -> o.replyTo).orElse(-1);
+        }
+        for (boolean grew = true; grew; ) {
+            grew = false;
+            for (Offer o : offers) if (o.replyTo >= 0 && thread.contains(o.replyTo) && thread.add(o.id)) grew = true;
+        }
+        offers.removeIf(o -> thread.contains(o.id));
     }
 
     private void cancelOffer(int seat, int id) {

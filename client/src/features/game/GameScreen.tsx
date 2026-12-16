@@ -56,6 +56,13 @@ export default function GameScreen({ state }: { state: StateMsg }) {
   const idle = () => setMode({ k: 'idle' });
 
   useEffect(idle, [turn.current, turn.phase, g.pending.length, g.winner]);
+  // A trade dialog belongs to one turn (offers are cleared and roles change when it ends), and a
+  // counter-offer to the offer it answers: once that is taken, withdrawn or declined, close it.
+  useEffect(() => setDialog((d) => (d?.k === 'trade' ? null : d)), [turn.current, turn.turnNo]);
+  const counterTo = dialog?.k === 'trade' ? dialog.init?.replyTo : undefined;
+  useEffect(() => {
+    if (counterTo !== undefined && !g.offers.some((o) => o.id === counterTo)) setDialog(null);
+  }, [counterTo, g.offers]);
   useEffect(
     () => setBarbFrom(task?.type === 'moveBarbarian' && L.barbFrom?.length === 1 && L.barbFrom[0] === -1 ? -1 : null),
     [task?.type, g.log.length], // eslint-disable-line react-hooks/exhaustive-deps
