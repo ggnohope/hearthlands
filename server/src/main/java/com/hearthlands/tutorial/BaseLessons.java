@@ -349,12 +349,14 @@ final class BaseLessons {
                             for (var r : o.responses.entrySet()) if (r.getValue()) return a("type", "confirm", "id", o.id, "with", r.getKey());
                     return null;
                 })
-                .act("Người khác cũng có thể gửi lời đề nghị cho bạn trong lượt của bạn. Juniper vừa gửi một lời. Bấm Đồng ý để nhận.",
-                        "Other players can make offers to you during your turn. Juniper just sent one. Press Accept to take it.",
+                .act("Trong lượt của bạn, người khác không tự mở giao thương được, nhưng có thể trả giá lời mời của bạn. Đã có một lời mời được gửi giúp bạn (đưa 1 lấy 2), và Juniper trả giá 1 lấy 1. Bấm Đồng ý trên lời trả giá để nhận.",
+                        "On your turn the others can't open a trade, but they can counter your offers. An offer was sent for you (1 card for 2), and Juniper countered with 1 for 1. Press Accept on the counter to take it.",
                         Want.of("respond").with("accept", true))
                 .enter(st -> {
                     int want = mostHeld(st, LEARNER), give = leastHeld(st, LEARNER, want);
-                    st.g.act(2, a("type", "offer", "give", cards(give, 1), "get", cards(want, 1)));
+                    st.g.act(LEARNER, a("type", "offer", "give", cards(want, 1), "get", cards(give, 2)));
+                    int asked = st.g.offers.get(st.g.offers.size() - 1).id;
+                    st.g.act(2, a("type", "offer", "give", cards(give, 1), "get", cards(want, 1), "replyTo", asked));
                 })
                 .focus(st -> Focus.ui("offers"))
                 .solve(st -> {
@@ -364,8 +366,8 @@ final class BaseLessons {
                 .quiz("Khi không phải lượt mình, bạn đổi bài được với ai?", "When it isn't your turn, who can you trade with?")
                 .right("Chỉ với người đang tới lượt", "Only the player whose turn it is").opt("Với bất kỳ ai", "Anyone")
                 .opt("Chỉ với ngân hàng", "Only the bank").opt("Không với ai cả", "No one")
-                .explain("Mọi cuộc trao đổi đều phải có người đang tới lượt tham gia; ngân hàng chỉ đổi trong lượt của bạn.",
-                        "Every trade involves the player whose turn it is; the bank only trades on your own turn.")
+                .explain("Mọi cuộc trao đổi đều phải có người đang tới lượt tham gia: ngoài lượt mình, bạn chỉ đồng ý, từ chối hoặc trả giá lời mời của họ. Ngân hàng chỉ đổi trong lượt của bạn.",
+                        "Every trade involves the player whose turn it is: off your turn you can only accept, decline or counter their offers. The bank only trades on your own turn.")
                 .quiz("Không có cảng, đổi với ngân hàng theo tỉ lệ nào?", "Without a harbor, what rate does the bank give?")
                 .right("4:1", "4:1").opt("3:1", "3:1").opt("2:1", "2:1").opt("5:1", "5:1")
                 .explain("4 lá giống nhau lấy 1 lá bất kỳ; cảng 3:1 và 2:1 rẻ hơn.", "4 matching cards for any 1; 3:1 and 2:1 harbors are cheaper.");

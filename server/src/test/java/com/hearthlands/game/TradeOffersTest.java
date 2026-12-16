@@ -12,6 +12,7 @@ import static com.hearthlands.game.Bag.GRAIN;
 import static com.hearthlands.game.Bag.ORE;
 import static com.hearthlands.game.Bag.WOOL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** A completed trade settles its whole negotiation: the offer it answered and the other answers to it. */
 class TradeOffersTest {
@@ -108,15 +109,34 @@ class TradeOffersTest {
     @Test
     void aDeclinedOfferToOnePlayerCloses() {
         int toB = offer(A, Bag.of(BRICK, 1), Bag.of(ORE, 1), B, null);
-        int fromC = offer(C, Bag.of(GRAIN, 1), Bag.of(WOOL, 1), null, null);
-
         respond(B, toB, false);
-        assertEquals(List.of(fromC), openIds());
-
-        respond(A, fromC, false);
         assertEquals(List.of(), openIds());
+
+        int open = offer(A, Bag.of(WOOL, 1), Bag.of(GRAIN, 1), null, null);
+        int fromC = offer(C, Bag.of(GRAIN, 1), Bag.of(WOOL, 2), null, open);
+        respond(A, fromC, false);
+
+        assertEquals(List.of(open), openIds());
         assertEquals(C, g.log.get(g.log.size() - 1).get("player"));
         assertEquals(A, g.log.get(g.log.size() - 1).get("to"));
+    }
+
+    @Test
+    void offTurnPlayersCannotOpenATrade() {
+        GameException e = assertThrows(GameException.class, () -> offer(B, Bag.of(ORE, 1), Bag.of(BRICK, 1), null, null));
+        assertEquals("not_your_turn", e.getMessage());
+        assertEquals(List.of(), openIds());
+    }
+
+    @Test
+    void offTurnPlayersCanOnlyCounterAnOfferMeantForThem() {
+        int toC = offer(A, Bag.of(BRICK, 1), Bag.of(ORE, 1), C, null);
+
+        GameException e = assertThrows(GameException.class, () -> offer(B, Bag.of(ORE, 1), Bag.of(BRICK, 1), null, toC));
+        assertEquals("not_your_turn", e.getMessage());
+
+        offer(C, Bag.of(ORE, 1), Bag.of(BRICK, 2), null, toC);
+        assertEquals(2, openIds().size());
     }
 
     @Test

@@ -891,8 +891,9 @@ public class Game {
     }
 
     /**
-     * The active player may offer to everyone or to one player; anyone else may only offer to the
-     * active player (one open offer each). replyTo marks a counter-offer.
+     * The active player may offer to everyone or to one player. Anyone else cannot open a trade:
+     * they may only counter (replyTo) an open offer of the active player that is meant for them,
+     * one open counter each. replyTo marks a counter-offer.
      */
     private void offerTrade(int seat, Bag give, Bag get, Integer to, Integer replyTo) {
         need(phase.equals("main") && pending.isEmpty(), "not_now");
@@ -904,6 +905,8 @@ public class Game {
             target = to == null ? -1 : to;
             need(target == -1 || (target >= 0 && target < n && target != seat), "bad_target");
         } else {
+            Offer answered = replyTo == null ? null : offers.stream().filter(o -> o.id == replyTo).findFirst().orElse(null);
+            need(answered != null && answered.from == current && (answered.to == -1 || answered.to == seat), "not_your_turn");
             target = current;
             offers.removeIf(o -> o.from == seat);
         }
