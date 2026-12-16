@@ -448,7 +448,7 @@ export default function Board({ g, colors, mine, names, targets, onPick, onPiece
               const [mx, my] = mid(p.e);
               const ang = (Math.atan2(py(e.b) - py(e.a), px(e.b) - px(e.a)) * 180) / Math.PI;
               return (
-                <g key={`e${p.e}`} transform={`translate(${mx} ${my}) rotate(${ang})`}>
+                <g key={`e${p.e}`} className="bridge-piece" transform={`translate(${mx} ${my}) rotate(${ang})`}>
                   <Bridge c={c} />
                 </g>
               );

@@ -69,7 +69,7 @@ public final class GameView {
                 knights.add(obj("v", v, "o", g.kOwner[v], "level", g.kLevel[v], "active", g.kActive[v], "ready", g.knightReady(v)));
         }
         for (int e = 0; e < g.eOwner.length; e++)
-            if (g.eOwner[e] >= 0) edges.add(obj("e", e, "o", g.eOwner[e], "t", g.eType[e] == Game.SHIP ? "ship" : "road"));
+            if (g.eOwner[e] >= 0) edges.add(obj("e", e, "o", g.eOwner[e], "t", edgeName(g.eType[e])));
         Map<String, Object> m = obj("buildings", buildings, "edges", edges, "knights", knights);
         if (g.caravans) {
             List<Integer> camels = new ArrayList<>();
@@ -91,6 +91,15 @@ public final class GameView {
             m.put("barbSupply", g.barbSupply);
         }
         return m;
+    }
+
+    /** Every edge piece by its own name: the client draws bridges as bridges, even though rules count them as roads. */
+    private static String edgeName(int type) {
+        return switch (type) {
+            case Game.SHIP -> "ship";
+            case Game.BRIDGE -> "bridge";
+            default -> "road";
+        };
     }
 
     private static List<Object> players(Game g, int seat) {

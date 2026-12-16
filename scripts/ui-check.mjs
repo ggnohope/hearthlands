@@ -3,15 +3,16 @@
 // (1440x900), phone portrait (390x844) and phone landscape (844x390), in both looks and both languages.
 // One browser tab plays a seat; the other seats are bots over WebSocket. Along the way it exercises
 // the rules reference, layout customization (drag and drop on desktop, board resize, tray, pins and
-// the folded hand on phones), the robber/pirate choice (through the pirate lesson) and checks that
-// nothing scrolls sideways and that the page logs no errors. Screenshots go to the output folder.
+// the folded hand on phones), the robber/pirate choice (through the pirate lesson), a built bridge
+// (through the rivers lesson) and checks that nothing scrolls sideways and that the page logs no
+// errors. Screenshots go to the output folder.
 //
 //   1. Start the server:      cd server && ./mvnw spring-boot:run
 //   2. Start the dev client:  cd client && npm run dev
 //   3. Install Playwright once, without touching package.json:
 //        cd client && npm i --no-save playwright && npx playwright install chromium
 //   4. node scripts/ui-check.mjs [client=http://localhost:5173] [out=<tmp>/hearthlands-ui-check]
-//      ONLY=home,base,ck-sea,six,pirate runs a subset; a failed step leaves a FAILED-*.png screenshot.
+//      ONLY=home,base,ck-sea,six,pirate,bridge runs a subset; a failed step leaves a FAILED-*.png screenshot.
 //
 // Needs Node 22+ (global WebSocket). Exits 1 if any check failed; every failure is listed at the end.
 
@@ -481,9 +482,48 @@ async function checkPirate(browser, view, lang) {
   await page.context().close();
 }
 
+// ---------------------------------------------------------------------------------- bridge
+
+// A built bridge must stay a bridge on the board (it used to come back from the server as a road).
+async function checkBridge(browser, view, lang) {
+  console.log(`\nBridge, rivers lesson (${view}, ${lang})`);
+  const page = await newTab(browser, view, lang);
+  await page.goto(base + '/');
+  await page.locator('.home-card').waitFor();
+  await until(() => page.evaluate(() => window.__hl.ws?.readyState === 1), 'socket');
+  await tabSend(page, { t: 'tutorial', lesson: 'tb-rivers', name: 'Tester' });
+  let quiz = 0;
+  const reached = await until(async () => {
+    const s = await tabState(page);
+    const tut = s?.tutorial;
+    if (!tut || tut.done) return false;
+    if (tut.focus?.ui?.includes('build-bridge')) return true;
+    if (tut.kind === 'info') await tabSend(page, { t: 'tut', op: 'next' });
+    else if (tut.kind === 'quiz') {
+      if (tut.answered != null) await tabSend(page, { t: 'tut', op: 'next' });
+      else await tabSend(page, { t: 'tut', op: 'answer', index: quiz++ % (tut.options?.length || 1) });
+    } else await tabSend(page, { t: 'tut', op: 'demo' });
+    await sleep(250);
+    return false;
+  }, 'the bridge step', 60000).catch((e) => check(false, e.message));
+  if (!reached) return page.context().close();
+  const before = await page.locator('.bridge-piece').count();
+  await tabSend(page, { t: 'tut', op: 'demo' }); // the lesson builds the bridge
+  const sent = await until(async () => (await tabState(page))?.game?.pieces?.edges?.some((e) => e.t === 'bridge'), 'a bridge in the state', 10000)
+    .catch(() => false);
+  check(!!sent, 'server sends the built bridge as a bridge');
+  await page.waitForTimeout(400);
+  const after = await page.locator('.bridge-piece').count();
+  check(after === before + 1, `board draws the bridge (${before} -> ${after})`);
+  if (after > 0) await page.locator('.bridge-piece').first().scrollIntoViewIfNeeded();
+  await shot(page, `bridge-${view}-${lang}`);
+  check(page.errors.length === 0, `no page errors (${page.errors.slice(0, 2).join(' | ')})`);
+  await page.context().close();
+}
+
 // ---------------------------------------------------------------------------------- run
 
-// ONLY=home,base,ck-sea,six,pirate runs a subset.
+// ONLY=home,base,ck-sea,six,pirate,bridge runs a subset.
 const only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null;
 const want = (name) => !only || only.has(name);
 const browser = await chromium.launch();
@@ -501,6 +541,7 @@ try {
     await checkPirate(browser, 'desk', 'en');
     await checkPirate(browser, 'tall', 'vi');
   }
+  if (want('bridge')) await checkBridge(browser, 'tall', 'vi');
 } catch (e) {
   check(false, `run stopped: ${e.message}`);
 } finally {
