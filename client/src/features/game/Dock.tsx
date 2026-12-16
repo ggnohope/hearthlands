@@ -1,0 +1,208 @@
+import type { GameJ, Res } from '../../shared/types';
+import { t } from '../../shared/i18n';
+import { act } from '../../shared/net';
+import { Bridge, City, Knight, PLAYER_COLORS, RES_COLORS, ResIcon, Road, Settlement, Ship } from '../../theme/art';
+import { canAfford, COSTS, COMMODITIES, RESOURCES, TRACK_COMMODITY, TRACKS } from './rules';
+
+export type BuildWhat = 'road' | 'ship' | 'bridge' | 'settlement' | 'city' | 'wall' | 'knight';
+
+export type Mode =
+  | { k: 'idle' }
+  | { k: 'build'; what: BuildWhat }
+  | { k: 'knight'; v: number; moving?: boolean }
+  | { k: 'ship'; e: number }
+  | { k: 'pathKnight'; e: number }
+  | { k: 'card'; card: string; step: number; data: Record<string, unknown> };
+
+interface Props {
+  g: GameJ;
+  you: number;
+  color: string;
+  mode: Mode;
+  setMode: (m: Mode) => void;
+  onCard: (card: string, src: 'dev' | 'progress') => void;
+  openTrade: () => void;
+  openFish: () => void;
+  openBoot: () => void;
+  openGoldBuy: () => void;
+  setupShip: boolean;
+  setSetupShip: (v: boolean) => void;
+  /** Cards from the last roll still flying in (see RollFx); shown once they land. */
+  held?: Record<string, number>;
+}
+
+export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, openFish, openBoot, openGoldBuy, setupShip, setSetupShip, held = {} }: Props) {
+  const me = g.me!;
+  const L = g.legal ?? {};
+  const turn = g.turn;
+  const ck = !!g.ck;
+  const noTasks = g.pending.length === 0;
+  const myTurn = turn.current === you;
+  const mainTurn = turn.phase === 'main' && myTurn && noTasks;
+  const sbTurn = turn.phase === 'specialBuild' && turn.sbCurrent === you && noTasks;
+  const canBuild = mainTurn || sbTurn;
+  const pc = PLAYER_COLORS[color];
+  const free = mainTurn && turn.freeRoads > 0;
+  const types = ck ? [...RESOURCES, ...COMMODITIES] : RESOURCES;
+  const setupToggle = turn.phase === 'setup' && myTurn && turn.setupStep === 'road' && (L.ships?.length ?? 0) > 0;
+  const showActions = setupToggle || (turn.phase === 'roll' && myTurn && noTasks) || canBuild || mode.k !== 'idle' || (turn.phase === 'main' && noTasks);
+
+  const devGroups = groupCards(me.dev);
+  const newGroups = groupCards(me.devNew);
+  const devPlayable = (c: string) =>
+    c !== 'vp' && myTurn && noTasks && !turn.devPlayed && (turn.phase === 'main' || (turn.phase === 'roll' && c === 'knight'));
+  const progressPlayable = (c: string) =>
+    myTurn && noTasks && (c === 'alchemist' ? turn.phase === 'roll' : turn.phase === 'main');
+
+  const bagText = (bag: Partial<Record<string, number>>) =>
+    Object.entries(bag).filter(([, n]) => n).map(([r, n]) => `${n} ${t(`res.${r}`)}`).join(', ');
+  const builds = ['road', ...(L.ships ? ['ship'] : []), 'settlement', 'city', ...(ck ? ['knight', 'wall'] : ['dev'])];
+  const resTip = (r: string, n: number) => {
+    const track = TRACK_COMMODITY.indexOf(r as Res);
+    const use = track >= 0
+      ? t('tip.commodity', { track: t(`track.${TRACKS[track]}`) })
+      : t('tip.usedFor', { list: builds.filter((b) => COSTS[b][r as Res]).map((b) => t(`build.${b}`)).join(', ') });
+    return `${t(`res.${r}`)}: ${n}\n${use}`;
+  };
+  const buildTip = (what: BuildWhat | 'dev', isFree: boolean, spots: number[] | undefined) => {
+    const cost = COSTS[what];
+    const missing = Object.fromEntries(Object.entries(cost).map(([r, n]) => [r, Math.max(0, (n ?? 0) - (me.hand[r as Res] ?? 0))]));
+    return [
+      t(`build.${what}`),
+      isFree ? t('tip.free') : t('tip.cost', { list: bagText(cost) }),
+      !isFree && bagText(missing) ? t('tip.missing', { list: bagText(missing) }) : '',
+      what !== 'dev' && canBuild && !(spots?.length) ? t('tip.noSpot') : '',
+    ].filter(Boolean).join('\n');
+  };
+
+  const buildBtn = (what: BuildWhat | 'dev', spots: number[] | undefined, icon: JSX.Element) => {
+    const cost = COSTS[what];
+    const isFree = free && (what === 'road' || what === 'ship');
+    const ok = canBuild && (isFree || canAfford(me.hand, cost)) && (what === 'dev' || (spots?.length ?? 0) > 0);
+    const active = mode.k === 'build' && mode.what === what;
+    return (
+      <button
+        key={what}
+        className={`build${active ? ' active' : ''}`}
+        data-tut={`build-${what}`}
+        disabled={!ok}
+        aria-pressed={active}
+        data-tip={buildTip(what, isFree, spots)}
+        onClick={() => {
+          if (what === 'dev') act({ type: 'buyDev' });
+          else setMode(active ? { k: 'idle' } : { k: 'build', what });
+        }}
+      >
+        <svg viewBox="-30 -30 60 60" width={34} height={34} aria-hidden="true">{icon}</svg>
+        <span className="build-label">{t(`build.${what}`)}</span>
+        <span className="cost">
+          {isFree ? <em>0</em> : Object.entries(cost).map(([r, n]) => (
+            <span key={r} className="cost-item">
+              {Array.from({ length: n ?? 0 }, (_, i) => <ResIcon key={i} r={r} size={13} />)}
+            </span>
+          ))}
+        </span>
+      </button>
+    );
+  };
+
+  return (
+    <div className="dock">
+      <section className="panel hand" aria-label={t('ui.hand')} data-tut="hand">
+        <div className="res-cards">
+          {types.map((r) => {
+            const n = Math.max(0, (me.hand[r as Res] ?? 0) - (held[r] ?? 0));
+            return (
+              <div key={r} data-res={r} className={`res-card${n ? '' : ' empty'}`} style={{ background: RES_COLORS[r] }} data-tip={resTip(r, n)}>
+                <ResIcon r={r} size={28} />
+                <b>{n}</b>
+                <small>{t(`res.${r}`)}</small>
+              </div>
+            );
+          })}
+          {g.players[you].gold !== undefined && (
+            <button className="res-card goldcard" data-tut="gold" onClick={openGoldBuy}
+              disabled={!mainTurn || (g.players[you].gold ?? 0) < 2 || turn.goldBuys >= 2} data-tip={`${t('res.gold')}\n${t('ui.goldBuysLeft', { n: 2 - turn.goldBuys })}`}>
+              <ResIcon r="gold" size={28} />
+              <b>{g.players[you].gold}</b>
+              <small>{t('res.gold')}</small>
+            </button>
+          )}
+          {g.me!.fish.length > 0 && (
+            <button className="res-card fish" data-tut="fish" onClick={openFish} disabled={!mainTurn} data-tip={t('dlg.fish')}>
+              <ResIcon r="fish" size={28} />
+              <b>{me.fish.reduce((a, b) => a + b, 0)}</b>
+              <small>{t('act.fish')}</small>
+            </button>
+          )}
+        </div>
+        {(devGroups.length > 0 || newGroups.length > 0 || me.progress.length > 0) && (
+          <div className="play-cards" data-tut="cards">
+            {devGroups.map(([c, n]) => (
+              <button key={c} data-tut={`card-${c}`} className={`play-card dev-${c}`} disabled={!devPlayable(c)} onClick={() => onCard(c, 'dev')} data-tip={`${t(`dev.${c}`)}\n${t(`devd.${c}`)}`}>
+                <b>{t(`dev.${c}`)}</b>
+                {n > 1 && <span className="count">×{n}</span>}
+              </button>
+            ))}
+            {newGroups.map(([c, n]) => (
+              <button key={`new-${c}`} className="play-card fresh" disabled data-tip={`${t(`dev.${c}`)}\n${t(`devd.${c}`)}\n${t('ui.newCard')}`}>
+                <b>{t(`dev.${c}`)}</b>
+                <span className="count">{n > 1 ? `×${n} ` : ''}{t('ui.newCard')}</span>
+              </button>
+            ))}
+            {me.progress.map((c, i) => (
+              <button key={`${c}-${i}`} data-tut={`card-${c}`} className={`play-card prog-${progTrack(c)}`} disabled={!progressPlayable(c)} onClick={() => onCard(c, 'progress')} data-tip={`${t(`prog.${c}`)}\n${t(`progd.${c}`)}`}>
+                <b>{t(`prog.${c}`)}</b>
+                <small>{t(`progd.${c}`)}</small>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {showActions && <section className="panel actions">
+        {setupToggle && (
+          <div className="seg">
+            <button aria-pressed={!setupShip} onClick={() => setSetupShip(false)}>{t('act.road')}</button>
+            <button aria-pressed={setupShip} onClick={() => setSetupShip(true)}>{t('act.shipToggle')}</button>
+          </div>
+        )}
+        {turn.phase === 'roll' && myTurn && noTasks && (
+          <button className="primary big" data-tut="roll" onClick={() => act({ type: 'roll' })}>{t('act.roll')}</button>
+        )}
+        {canBuild && (
+          <div className="builds" data-tut="builds">
+            {buildBtn('road', L.roads, <g transform="rotate(-30)"><Road c={pc} x1={-20} y1={0} x2={20} y2={0} /></g>)}
+            {L.ships && buildBtn('ship', L.ships, <g transform="scale(1.3)"><Ship c={pc} /></g>)}
+            {L.bridges && buildBtn('bridge', L.bridges, <g transform="rotate(-20) scale(0.55)"><Bridge c={pc} /></g>)}
+            {buildBtn('settlement', L.settlements, <g transform="scale(1.4)"><Settlement c={pc} /></g>)}
+            {buildBtn('city', L.cities, <g transform="scale(1.05)"><City c={pc} /></g>)}
+            {ck && buildBtn('knight', L.knights, <g transform="scale(1.2) translate(0 4)"><Knight c={pc} level={1} active /></g>)}
+            {ck && buildBtn('wall', L.walls, <g transform="scale(1.4)"><rect x={-18} y={-6} width={36} height={12} rx={3} fill="#b7ae9e" stroke="var(--ink)" strokeWidth={2} /></g>)}
+            {!ck && buildBtn('dev', undefined, <rect x={-14} y={-19} width={28} height={38} rx={5} fill="#8f6bb3" stroke="var(--ink)" strokeWidth={3} />)}
+          </div>
+        )}
+        <div className="turn-buttons">
+          {turn.phase === 'main' && noTasks && <button data-tut="trade" onClick={openTrade}>{t('act.trade')}</button>}
+          {mainTurn && g.players[you].boot && <button data-tut="boot" onClick={openBoot}>{t('act.giveBoot')}</button>}
+          {mode.k !== 'idle' && <button onClick={() => setMode({ k: 'idle' })}>{t('act.cancel')}</button>}
+          {mainTurn && <button className="primary" data-tut="end" onClick={() => act({ type: 'endTurn' })}>{t('act.end')}</button>}
+          {sbTurn && <button className="primary" data-tut="pass" onClick={() => act({ type: 'sbPass' })}>{t('act.pass')}</button>}
+        </div>
+      </section>}
+    </div>
+  );
+}
+
+function groupCards(cards: string[]): [string, number][] {
+  const m = new Map<string, number>();
+  cards.forEach((c) => m.set(c, (m.get(c) ?? 0) + 1));
+  return [...m.entries()];
+}
+
+const SCIENCE = ['alchemist', 'inventor', 'crane', 'engineer', 'irrigation', 'medicine', 'mining', 'printer', 'roadBuilding', 'smith'];
+const TRADE = ['commercialHarbor', 'masterMerchant', 'merchant', 'merchantFleet', 'resourceMonopoly', 'tradeMonopoly'];
+
+function progTrack(c: string) {
+  return SCIENCE.includes(c) ? 'science' : TRADE.includes(c) ? 'trade' : 'politics';
+}

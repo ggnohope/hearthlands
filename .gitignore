@@ -1,0 +1,10 @@
+client/node_modules/
+client/dist/
+server/target/
+data/
+_to_delete/
+.idea/
+.vscode/
+*.iml
+.DS_Store
+*.log

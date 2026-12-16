@@ -1,0 +1,596 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Res, StateMsg } from '../../shared/types';
+import { t } from '../../shared/i18n';
+import { act } from '../../shared/net';
+import Board, { type Ghost, type PickKind, type Targets } from './Board';
+import Dock, { type Mode } from './Dock';
+import { usePanels } from './usePanels';
+import { useGameAudio } from './useGameAudio';
+import { FlyLayer, useRollFx } from './RollFx';
+import { SoundToggles } from '../../shared/Prefs';
+import {
+  AlchemistDialog, Chooser, DiscardDialog, FishDialog, GameOver, GiveDialog, OffersPanel, PickDialog, playerOptions,
+  TakeDialog, TakeProgressDialog, CaravanBidDialog,
+  ProgressDiscardDialog, ProgressPickDialog, resOptions, TradeDialog, TwoResDialog, type TradeInit,
+} from './Dialogs';
+import { BarbarianPanel, DicePanel, ImprovementsPanel, LogChat, PlayersPanel, PlayerStrip } from './Panels';
+import { useCoarsePointer, useLayout } from '../../shared/useLayout';
+import { activeTask, canAfford, COMMODITIES, COSTS, RESOURCES, TRACKS } from './rules';
+import { PLAYER_COLORS } from '../../theme/art';
+import { RES } from '../../shared/types';
+import Coach from '../tutorial/Coach';
+
+type Dialog =
+  | { k: 'trade'; init?: TradeInit }
+  | { k: 'fish' }
+  | { k: 'boot' }
+  | { k: 'victim'; hex: number; victims: number[] }
+  | { k: 'two'; card: string }
+  | { k: 'res'; card: string; src: 'dev' | 'progress'; types: Res[] }
+  | { k: 'player'; card: string; seats: number[] }
+  | { k: 'alchemist' }
+  | { k: 'goldBuy' };
+
+const PARAMLESS = ['crane', 'irrigation', 'mining', 'roadBuilding', 'warlord', 'saboteur', 'wedding', 'bishop'];
+const BOARD_CARDS = ['inventor', 'engineer', 'medicine', 'smith', 'merchant', 'diplomat', 'intrigue'];
+
+export default function GameScreen({ state }: { state: StateMsg }) {
+  const g = state.game!;
+  const { room, you } = state;
+  const colors = room.seats.map((s) => s.color);
+  const L = g.legal ?? {};
+  const turn = g.turn;
+  const me = g.me!;
+  const [mode, setMode] = useState<Mode>({ k: 'idle' });
+  const panels = usePanels();
+  useGameAudio(g, you);
+  const rollFx = useRollFx(g, you);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [setupShip, setSetupShip] = useState(false);
+  const [barbFrom, setBarbFrom] = useState<number | null>(null);
+  const task = activeTask(g, you);
+  const noTasks = g.pending.length === 0;
+  const mainTurn = turn.phase === 'main' && turn.current === you && noTasks;
+  const canBuild = mainTurn || (turn.phase === 'specialBuild' && turn.sbCurrent === you && noTasks);
+  const name = (s: number) => room.seats[s]?.name ?? '?';
+  const idle = () => setMode({ k: 'idle' });
+
+  useEffect(idle, [turn.current, turn.phase, g.pending.length, g.winner]);
+  useEffect(
+    () => setBarbFrom(task?.type === 'moveBarbarian' && L.barbFrom?.length === 1 && L.barbFrom[0] === -1 ? -1 : null),
+    [task?.type, g.log.length], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  // Tutorial: light up the interface elements the guide points at (by data-tut name).
+  const tut = state.tutorial;
+  const uiFocus = tut?.focus?.ui.join(' ') ?? '';
+
+  // Small screens: panels that don't fit live in a drawer over the board.
+  const layout = useLayout();
+  const coarse = useCoarsePointer();
+  const compact = layout !== 'desk';
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerFocus = compact && uiFocus.split(' ').some((u) => u === 'barbarian' || u === 'log' || u.startsWith('improve'));
+  const drawer = compact && (drawerOpen || drawerFocus);
+  const [seenChat, setSeenChat] = useState(state.chat.length);
+  useEffect(() => {
+    if (drawer) setSeenChat(state.chat.length);
+  }, [drawer, state.chat.length]);
+  const unreadChat = compact ? state.chat.length - seenChat : 0;
+  const scrolledTo = useRef('');
+  useEffect(() => {
+    const els: Element[] = [];
+    for (const name of uiFocus.split(' ').filter(Boolean)) document.querySelectorAll(`[data-tut="${name}"]`).forEach((el) => els.push(el));
+    els.forEach((el) => el.classList.add('tut-focus'));
+    // On small screens the button may sit off-screen in a scrolling row: bring it into view once.
+    if (els.length && scrolledTo.current !== uiFocus) {
+      scrolledTo.current = uiFocus;
+      els[0].scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    }
+    return () => els.forEach((el) => el.classList.remove('tut-focus'));
+  });
+
+  useEffect(() => {
+    const mine = (turn.phase !== 'setup' && turn.current === you && turn.phase !== 'over') || !!task;
+    document.title = mine ? `● ${t('ui.yourTurn')} | Hearthlands` : 'Hearthlands';
+  }, [turn.current, turn.phase, task, you]);
+
+  // ------------------------------------------------------------ targets on the board
+
+  const knightClickables = [
+    ...new Set([
+      ...(L.activate ?? []),
+      ...(L.promote ?? []),
+      ...(L.chase ?? []),
+      ...Object.entries(L.knightMoves ?? {}).filter(([, m]) => m.move.length + m.displace.length > 0).map(([v]) => Number(v)),
+    ]),
+  ];
+
+  const baseTargets: Targets = (() => {
+    if (g.winner >= 0) return {};
+    if (task?.type === 'robber') return { hexes: L.robberHexes };
+    if (task && L.taskSpots) return { vertices: L.taskSpots };
+    if (task && L.taskEdges) return { edges: L.taskEdges };
+    if (task && L.taskHexes) return { hexes: L.taskHexes };
+    if (task?.type === 'moveBarbarian') {
+      return barbFrom === null
+        ? { hexes: L.barbFrom?.filter((h) => h >= 0) }
+        : { hexes: L.barbTo?.filter((h) => h !== barbFrom), selected: barbFrom >= 0 ? [{ kind: 'hex', id: barbFrom }] : [] };
+    }
+    if (turn.phase === 'setup' && turn.current === you && noTasks) {
+      if (L.setupVertices) return { vertices: L.setupVertices };
+      const roads = L.roads ?? [], ships = L.ships ?? [];
+      return { edges: setupShip && ships.length ? ships : roads.length ? roads : ships };
+    }
+    switch (mode.k) {
+      case 'build': {
+        const list = { road: L.roads, ship: L.ships, bridge: L.bridges, settlement: L.settlements, city: L.cities, wall: L.walls, knight: L.knights }[mode.what];
+        return mode.what === 'knight' || mode.what === 'settlement' || mode.what === 'city' || mode.what === 'wall' ? { vertices: list } : { edges: list };
+      }
+      case 'knight': {
+        const sel = [{ kind: 'vertex' as PickKind, id: mode.v }];
+        if (mode.moving) {
+          const m = L.knightMoves?.[String(mode.v)];
+          return { vertices: m ? [...m.move, ...m.displace] : [], selected: sel };
+        }
+        return { knights: knightClickables, selected: sel };
+      }
+      case 'ship':
+        return { edges: L.shipMoves?.[String(mode.e)] ?? [], selected: [{ kind: 'edge', id: mode.e }] };
+      case 'pathKnight':
+        return { edges: Object.keys(L.pathKnightMoves?.[String(mode.e)] ?? {}).map(Number), selected: [{ kind: 'edge', id: mode.e }] };
+      case 'card':
+        return cardTargets(mode);
+    }
+    const out: Targets = {};
+    if (mainTurn && turn.freeRoads > 0) out.edges = [...(L.roads ?? []), ...(L.ships ?? [])];
+    if (canBuild && g.ck) out.knights = knightClickables;
+    if (mainTurn && L.shipMoves) out.ships = Object.keys(L.shipMoves).map(Number);
+    if (mainTurn && L.pathKnightMoves) out.pathKnights = Object.keys(L.pathKnightMoves).map(Number);
+    return out;
+  })();
+
+  const knightSel = mode.k === 'knight' ? g.pieces.knights.find((k) => k.v === mode.v) : undefined;
+  /** What a click on the current targets would leave on the board, for the hover preview. */
+  const ghost = ((): Ghost | undefined => {
+    if (g.winner >= 0) return undefined;
+    if (task) {
+      switch (task.type) {
+        case 'robber': return { kind: 'robber' };
+        case 'metropolis': return { kind: 'metro', track: TRACKS[task.track ?? 0] };
+        case 'placeKnight': return { kind: 'knight', level: task.level ?? 1 };
+        case 'caravanPlace': return { kind: 'camel' };
+        case 'placePathKnight': return { kind: 'pathKnight' };
+        case 'moveBarbarian': return barbFrom === null ? undefined : { kind: 'barbarian' };
+        case 'pillage': case 'removeKnight': return { kind: 'danger' };
+      }
+      return undefined;
+    }
+    if (turn.phase === 'setup' && turn.current === you) {
+      if (L.setupVertices) return { kind: 'settlement' };
+      const roads = L.roads ?? [], ships = L.ships ?? [];
+      return { kind: (setupShip && ships.length) || !roads.length ? 'ship' : 'road' };
+    }
+    switch (mode.k) {
+      case 'build': return { kind: mode.what };
+      case 'knight': return mode.moving && knightSel ? { kind: 'knight', level: knightSel.level, active: knightSel.active } : undefined;
+      case 'ship': return { kind: 'ship' };
+      case 'pathKnight': return { kind: 'pathKnight' };
+      case 'card':
+        switch (mode.card) {
+          case 'engineer': return { kind: 'wall' };
+          case 'medicine': return { kind: 'city' };
+          case 'smith': return { kind: 'knightUp' };
+          case 'merchant': return { kind: 'merchant' };
+          case 'diplomat': return mode.step === 0 ? { kind: 'danger' } : { kind: 'road' };
+          case 'intrigue': return { kind: 'danger' };
+          case 'deserter': return mode.step === 0 ? { kind: 'danger' } : { kind: 'knight', level: (mode.data.level as number) ?? 1 };
+        }
+        return undefined;
+    }
+    if (mainTurn && turn.freeRoads > 0) return { kind: 'road' };
+    return undefined;
+  })();
+  const targets: Targets = { ...baseTargets, ghost };
+
+  function cardTargets(m: Extract<Mode, { k: 'card' }>): Targets {
+    const d = m.data;
+    switch (m.card) {
+      case 'inventor':
+        return m.step === 0
+          ? { hexes: L.inventorHexes }
+          : { hexes: L.inventorHexes?.filter((h) => h !== d.hex), selected: [{ kind: 'hex', id: d.hex as number }] };
+      case 'engineer': return { vertices: L.walls };
+      case 'medicine': return { vertices: L.cities };
+      case 'smith': return { vertices: L.promote, selected: ((d.vs as number[]) ?? []).map((id) => ({ kind: 'vertex' as PickKind, id })) };
+      case 'merchant': return { hexes: L.merchantHexes };
+      case 'diplomat':
+        return m.step === 0 ? { edges: L.openRoads } : { edges: L.roads?.filter((e) => e !== d.edge), selected: [{ kind: 'edge', id: d.edge as number }] };
+      case 'intrigue': return { vertices: L.intrigue };
+      case 'deserter':
+        return m.step === 0 ? { vertices: L.deserter } : { vertices: L.knights, selected: [{ kind: 'vertex', id: d.vertex as number }] };
+    }
+    return {};
+  }
+
+  // ------------------------------------------------------------ handlers
+
+  const onPick = (kind: PickKind, id: number) => {
+    if (task?.type === 'robber') {
+      const victims = L.victims?.[String(id)] ?? [];
+      if (task.source === 'bishop' || victims.length <= 1) act({ type: 'robber', hex: id, victim: victims[0] });
+      else setDialog({ k: 'victim', hex: id, victims });
+      return;
+    }
+    if (task && L.taskSpots) {
+      act({ type: task.type, vertex: id });
+      return;
+    }
+    if (task && L.taskEdges) {
+      act({ type: task.type, edge: id });
+      return;
+    }
+    if (task && L.taskHexes) {
+      act({ type: task.type, hex: id });
+      return;
+    }
+    if (task?.type === 'moveBarbarian') {
+      if (barbFrom === null) setBarbFrom(id);
+      else act({ type: 'moveBarbarian', from: barbFrom, to: id });
+      return;
+    }
+    if (turn.phase === 'setup') {
+      if (kind === 'vertex') act({ type: 'build', what: turn.setupKind, vertex: id });
+      else {
+        const isShip = (L.ships ?? []).includes(id) && (setupShip || !(L.roads ?? []).includes(id));
+        act({ type: 'build', what: isShip ? 'ship' : 'road', edge: id });
+      }
+      return;
+    }
+    switch (mode.k) {
+      case 'build':
+        act({ type: 'build', what: mode.what, [kind === 'edge' ? 'edge' : 'vertex']: id });
+        idle();
+        return;
+      case 'knight':
+        act({ type: 'knight', op: 'move', vertex: mode.v, to: id });
+        idle();
+        return;
+      case 'ship':
+        act({ type: 'moveShip', from: mode.e, to: id });
+        idle();
+        return;
+      case 'pathKnight':
+        act({ type: 'pathKnight', from: mode.e, to: id });
+        idle();
+        return;
+      case 'card':
+        cardPick(mode, id);
+        return;
+    }
+    if (kind === 'edge' && turn.freeRoads > 0) {
+      act({ type: 'build', what: (L.roads ?? []).includes(id) ? 'road' : 'ship', edge: id });
+    }
+  };
+
+  const playProgress = (card: string, params: Record<string, unknown> = {}) => {
+    act({ type: 'progress', card, ...params });
+    idle();
+  };
+
+  function cardPick(m: Extract<Mode, { k: 'card' }>, id: number) {
+    const d = m.data;
+    switch (m.card) {
+      case 'inventor':
+        if (m.step === 0) setMode({ ...m, step: 1, data: { hex: id } });
+        else playProgress('inventor', { hex: d.hex, hex2: id });
+        return;
+      case 'engineer':
+      case 'medicine':
+      case 'intrigue':
+        playProgress(m.card, { vertex: id });
+        return;
+      case 'merchant':
+        playProgress('merchant', { hex: id });
+        return;
+      case 'smith': {
+        const vs = (d.vs as number[]) ?? [];
+        const next = vs.includes(id) ? vs.filter((v) => v !== id) : [...vs, id];
+        if (next.length >= 2) playProgress('smith', { vertices: next });
+        else setMode({ ...m, data: { vs: next } });
+        return;
+      }
+      case 'diplomat': {
+        if (m.step === 1) {
+          playProgress('diplomat', { edge: d.edge, edge2: id });
+          return;
+        }
+        const owner = g.pieces.edges.find((e) => e.e === id)?.o;
+        if (owner === you && (L.roads?.length ?? 0) > 0) setMode({ ...m, step: 1, data: { edge: id } });
+        else playProgress('diplomat', { edge: id });
+        return;
+      }
+      case 'deserter':
+        if (m.step === 0) setMode({ ...m, step: 1, data: { vertex: id } });
+        else playProgress('deserter', { vertex: d.vertex, place: id });
+        return;
+    }
+  }
+
+  const onCard = (card: string, src: 'dev' | 'progress') => {
+    if (src === 'dev') {
+      if (card === 'yearOfPlenty') setDialog({ k: 'two', card });
+      else if (card === 'monopoly') setDialog({ k: 'res', card, src, types: RESOURCES });
+      else act({ type: 'playDev', card });
+      return;
+    }
+    const others = g.players.filter((p) => p.seat !== you);
+    if (PARAMLESS.includes(card)) act({ type: 'progress', card });
+    else if (card === 'alchemist') setDialog({ k: 'alchemist' });
+    else if (card === 'commercialHarbor' || card === 'resourceMonopoly') setDialog({ k: 'res', card, src, types: RESOURCES });
+    else if (card === 'tradeMonopoly') setDialog({ k: 'res', card, src, types: COMMODITIES });
+    else if (card === 'merchantFleet') setDialog({ k: 'res', card, src, types: [...RESOURCES, ...COMMODITIES] });
+    else if (card === 'masterMerchant')
+      setDialog({ k: 'player', card, seats: others.filter((p) => p.vp > g.players[you].vp).map((p) => p.seat) });
+    else if (card === 'spy') setDialog({ k: 'player', card, seats: others.filter((p) => (p.progress ?? 0) > 0).map((p) => p.seat) });
+    else if (card === 'deserter')
+      setDialog({ k: 'player', card, seats: others.filter((p) => g.pieces.knights.some((k) => k.o === p.seat)).map((p) => p.seat) });
+    else if (BOARD_CARDS.includes(card)) setMode({ k: 'card', card, step: 0, data: {} });
+  };
+
+  const onPiece = (kind: 'knight' | 'ship' | 'pathKnight', id: number) => {
+    if (kind === 'knight') setMode({ k: 'knight', v: id });
+    else if (kind === 'pathKnight') setMode({ k: 'pathKnight', e: id });
+    else setMode({ k: 'ship', e: id });
+  };
+
+  // ------------------------------------------------------------ status line
+
+  const status = (() => {
+    if (g.winner >= 0) return t('st.over', { p: name(g.winner) });
+    if (task?.type === 'robber') return t(task.pirate ? 'dlg.robberPirate' : 'dlg.robber');
+    if (task?.type === 'removeKnight') return t('st.removeKnight', { p: name(task.by ?? 0) });
+    if (task?.type === 'placeKnight') return t('st.placeKnight', { l: task.level });
+    if (task?.type === 'retreat' || task?.type === 'pillage') return t(`st.${task.type}`);
+    if (task?.type === 'caravanPlace' || task?.type === 'placePathKnight' || task?.type === 'captureBarbarian') return t(`st.${task.type}`);
+    if (task?.type === 'moveBarbarian') return t(barbFrom === null ? 'st.moveBarbarianFrom' : 'st.moveBarbarianTo');
+    if (mode.k === 'pathKnight') return t('st.pathKnight');
+    if (task?.type === 'metropolis') return t('st.metropolis', { track: t(`track.${['trade', 'politics', 'science'][task.track ?? 0]}`) });
+    const waiting = g.pending.filter((p) => p.active && p.player !== you);
+    if (!task && waiting.length) {
+      const w = waiting[0];
+      return t('st.waitTask', { p: name(w.player), task: t(`task.${w.type}`, { n: w.count ?? 1 }) });
+    }
+    if (mode.k === 'card') {
+      if (mode.card === 'smith') return t('dlg.smith');
+      if (mode.step === 1) return t(mode.card === 'inventor' ? 'dlg.pickSecond' : mode.card === 'deserter' ? 'dlg.placeKnight' : 'dlg.placeRoad');
+      return `${t(`prog.${mode.card}`)}: ${t('dlg.pickTarget')}`;
+    }
+    if (mode.k !== 'idle' && mode.k !== 'knight') return t('st.pick');
+    const cur = turn.current, isMe = cur === you;
+    switch (turn.phase) {
+      case 'setup': {
+        const what = t(`piece.${turn.setupKind}`);
+        if (isMe) return turn.setupStep === 'settlement' ? t('st.setupMe', { what, r: turn.setupRound }) : t('st.setupRoadMe');
+        return t('st.setup', { p: name(cur), what: turn.setupStep === 'settlement' ? what : t('piece.road'), r: turn.setupRound });
+      }
+      case 'roll': return isMe ? t('st.rollMe') : t('st.roll', { p: name(cur) });
+      case 'main':
+        if (isMe && turn.freeRoads > 0) return t('st.freeRoads', { n: turn.freeRoads });
+        return isMe ? t('st.mainMe') : t('st.main', { p: name(cur) });
+      case 'specialBuild':
+        return turn.sbCurrent === you ? t('st.sbMe') : t('st.sb', { p: name(turn.sbCurrent ?? 0) });
+      case 'caravan':
+        return t('st.caravan');
+    }
+    return '';
+  })();
+
+  const myColor = colors[you];
+  const countdown = useCountdown(room.timers, task ? you : g.pending.find((p) => p.active)?.player);
+  const yourMove = g.winner < 0 && (!!task || (turn.current === you && turn.phase !== 'specialBuild') || turn.sbCurrent === you);
+
+  return (
+    <div className={`game layout-${layout}${g.ck && !compact ? ' has-left' : ''}${tut ? ' tutorial' : ''}${drawer ? ' drawer-open' : ''}`} style={compact ? undefined : panels.style}>
+      <header className="topbar">
+        <div className={`status${yourMove ? ' mine' : ''}`} role="status">
+          <span className="status-text">{status}</span>
+          {countdown !== null && <span className="countdown">{t('ui.autoIn', { n: countdown })}</span>}
+        </div>
+        {!compact && <SoundToggles />}
+        {compact && (
+          <button className={`drawer-btn${drawer ? ' on' : ''}`} aria-expanded={drawer} aria-label={t('ui.more')} onClick={() => setDrawerOpen(!drawer)}>
+            <svg viewBox="0 0 20 16" width={20} height={16} aria-hidden="true"><path d="M2 2h16M2 8h16M2 14h16" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" /></svg>
+            {g.ck && <span className="drawer-barb" data-tip={t('ui.barbarians')}>{g.ck.barbarian}/{g.ck.steps}</span>}
+            {unreadChat > 0 && <span className="unread">{unreadChat}</span>}
+          </button>
+        )}
+      </header>
+      {compact && <PlayerStrip g={g} room={room} you={you} onOpen={() => setDrawerOpen(true)} />}
+      {g.ck && !compact && (
+        <div className="left">
+          <DicePanel g={g} />
+          <BarbarianPanel g={g} />
+          <ImprovementsPanel g={g} colors={colors} canBuild={canBuild} onImprove={(track) => act({ type: 'improve', track })} />
+          {(turn.fleet || turn.crane) && turn.current === you && (
+            <section className="panel note">
+              {turn.fleet && <p>{t('ui.fleet', { r: t(`res.${turn.fleet}`) })}</p>}
+              {turn.crane && <p>{t('ui.crane')}</p>}
+            </section>
+          )}
+        </div>
+      )}
+      <main className="table">
+        {!compact && g.ck && <div className="splitter v left-split" data-tip={t('ui.resize')} {...panels.handle('left')} />}
+        {!compact && <div className="splitter v side-split" data-tip={t('ui.resize')} {...panels.handle('side')} />}
+        <Board g={g} colors={colors} mine={PLAYER_COLORS[colors[you]] ?? '#999'} names={room.seats.map((st) => st.name)} targets={targets} onPick={onPick} onPiece={onPiece} focus={tut?.focus} coarse={coarse} tight={compact} rollHot={rollFx.hot} />
+        {(!g.ck || compact) && (
+          <div className="float-left">
+            <DicePanel g={g} />
+            {(g.pieces.camelsLeft !== undefined || g.pieces.barbSupply !== undefined || (compact && (turn.fleet || turn.crane) && turn.current === you)) && (
+              <section className="panel note">
+                {g.pieces.camelsLeft !== undefined && <p>{t('ui.camelsLeft', { n: g.pieces.camelsLeft })}</p>}
+                {g.pieces.barbSupply !== undefined && <p>{t('ui.barbLeft', { n: g.pieces.barbSupply })}</p>}
+                {compact && turn.fleet && turn.current === you && <p>{t('ui.fleet', { r: t(`res.${turn.fleet}`) })}</p>}
+                {compact && turn.crane && turn.current === you && <p>{t('ui.crane')}</p>}
+              </section>
+            )}
+          </div>
+        )}
+        {g.offers.length > 0 && <OffersPanel g={g} room={room} you={you} onCounter={(init) => setDialog({ k: 'trade', init })} />}
+        {mode.k === 'knight' && knightSel && !mode.moving && (
+          <div className="panel context">
+            <p><b>{t('dlg.knight', { l: knightSel.level })}</b></p>
+            <div className="context-actions">
+              {L.activate?.includes(mode.v) && (
+                <button disabled={!canAfford(me.hand, COSTS.activate)} onClick={() => { act({ type: 'knight', op: 'activate', vertex: mode.v }); idle(); }}>{t('act.activate')}</button>
+              )}
+              {L.promote?.includes(mode.v) && (
+                <button disabled={!canAfford(me.hand, COSTS.promote)} onClick={() => { act({ type: 'knight', op: 'promote', vertex: mode.v }); idle(); }}>{t('act.promote')}</button>
+              )}
+              {(() => {
+                const m = L.knightMoves?.[String(mode.v)];
+                return m && m.move.length + m.displace.length > 0 ? <button onClick={() => setMode({ ...mode, moving: true })}>{t('act.move')}</button> : null;
+              })()}
+              {L.chase?.includes(mode.v) && (
+                <button onClick={() => { act({ type: 'knight', op: 'chase', vertex: mode.v }); idle(); }}>{t('act.chase')}</button>
+              )}
+              <button onClick={idle}>{t('act.cancel')}</button>
+            </div>
+          </div>
+        )}
+        {task && L.taskSkip && (
+          <div className="panel context">
+            <div className="context-actions">
+              <button onClick={() => act({ type: task.type })}>{t('act.skip')}</button>
+            </div>
+          </div>
+        )}
+        {mode.k === 'card' && (
+          <div className="panel context">
+            <p><b>{t(`prog.${mode.card}`)}</b> {t(`progd.${mode.card}`)}</p>
+            <div className="context-actions">
+              {mode.card === 'smith' && ((mode.data.vs as number[]) ?? []).length === 1 && (
+                <button className="primary" onClick={() => playProgress('smith', { vertices: mode.data.vs })}>{t('act.done')}</button>
+              )}
+              {mode.step === 1 && mode.card === 'diplomat' && (
+                <button onClick={() => playProgress('diplomat', { edge: mode.data.edge })}>{t('act.skip')}</button>
+              )}
+              {mode.step === 1 && mode.card === 'deserter' && (
+                <button onClick={() => playProgress('deserter', { vertex: mode.data.vertex })}>{t('act.skip')}</button>
+              )}
+              <button onClick={idle}>{t('act.cancel')}</button>
+            </div>
+          </div>
+        )}
+      </main>
+      {!compact && (
+        <aside className="side">
+          {tut && <Coach tut={tut} />}
+          <PlayersPanel g={g} room={room} you={you} />
+          <div className="splitter h players-split" data-tip={t('ui.resize')} {...panels.handle('players')} />
+          <LogChat g={g} room={room} chat={state.chat} you={you} />
+        </aside>
+      )}
+      {compact && drawer && (
+        <div className="drawer" role="dialog" aria-label={t('ui.more')}>
+          <div className="drawer-head">
+            <SoundToggles />
+            <button className="mini" onClick={() => setDrawerOpen(false)} disabled={drawerFocus && !drawerOpen}>{t('ui.close')}</button>
+          </div>
+          {g.ck && (
+            <>
+              <BarbarianPanel g={g} />
+              <ImprovementsPanel g={g} colors={colors} canBuild={canBuild} onImprove={(track) => act({ type: 'improve', track })} />
+            </>
+          )}
+          <PlayersPanel g={g} room={room} you={you} />
+          <LogChat g={g} room={room} chat={state.chat} you={you} />
+        </div>
+      )}
+      {compact && tut && <Coach tut={tut} />}
+      <Dock
+        g={g}
+        you={you}
+        color={myColor}
+        mode={mode}
+        setMode={setMode}
+        onCard={onCard}
+        openTrade={() => setDialog({ k: 'trade' })}
+        openFish={() => setDialog({ k: 'fish' })}
+        openBoot={() => setDialog({ k: 'boot' })}
+        openGoldBuy={() => setDialog({ k: 'goldBuy' })}
+        setupShip={setupShip}
+        setSetupShip={setSetupShip}
+        held={rollFx.held}
+      />
+      <FlyLayer flights={rollFx.flights} onLand={rollFx.landed} />
+
+      {task?.type === 'discard' && <DiscardDialog key={`d${g.log.length}`} g={g} count={task.count!} />}
+      {task?.type === 'pick' && <PickDialog key={`p${g.log.length}`} g={g} count={task.count!} reason={task.reason} />}
+      {task?.type === 'progressPick' && <ProgressPickDialog g={g} />}
+      {task?.type === 'progressDiscard' && <ProgressDiscardDialog g={g} />}
+      {task?.type === 'give' && <GiveDialog key={`g${g.log.length}`} g={g} room={room} task={task} />}
+      {task?.type === 'take' && <TakeDialog key={`t${g.log.length}`} g={g} room={room} task={task} />}
+      {task?.type === 'takeProgress' && <TakeProgressDialog room={room} task={task} />}
+      {task?.type === 'caravanBid' && <CaravanBidDialog key={`cb${g.log.length}`} g={g} room={room} />}
+      {task?.type === 'steal' && (
+        <Chooser title={t('dlg.steal')} options={playerOptions(room, L.stealTargets ?? [])}
+          onPick={(id) => act({ type: 'steal', victim: id })} />
+      )}
+      {dialog?.k === 'goldBuy' && (
+        <Chooser title={t('act.goldBuy')} hint={t('ui.goldBuysLeft', { n: 2 - turn.goldBuys })} options={resOptions(RESOURCES)}
+          onClose={() => setDialog(null)}
+          onPick={(id) => { act({ type: 'goldBuy', res: RESOURCES.indexOf(id as Res) }); setDialog(null); }} />
+      )}
+      {g.winner >= 0 && !tut && <GameOver g={g} room={room} you={you} />}
+
+      {dialog?.k === 'trade' && turn.phase === 'main' && noTasks && (
+        <TradeDialog g={g} room={room} you={you} init={dialog.init} onClose={() => setDialog(null)} />
+      )}
+      {dialog?.k === 'fish' && <FishDialog g={g} room={room} onClose={() => setDialog(null)} onRoad={idle} />}
+      {dialog?.k === 'boot' && (
+        <Chooser title={t('act.giveBoot')} onClose={() => setDialog(null)}
+          options={playerOptions(room, g.players.filter((p) => p.seat !== you && p.vp >= g.players[you].vp).map((p) => p.seat))}
+          onPick={(id) => { act({ type: 'giveBoot', to: id }); setDialog(null); }} />
+      )}
+      {dialog?.k === 'victim' && (
+        <Chooser title={t('dlg.victim')} options={playerOptions(room, dialog.victims)} onClose={() => setDialog(null)}
+          onPick={(id) => { act({ type: 'robber', hex: dialog.hex, victim: id }); setDialog(null); }} />
+      )}
+      {dialog?.k === 'two' && (
+        <TwoResDialog onClose={() => setDialog(null)} onDone={(res) => { act({ type: 'playDev', card: dialog.card, res }); setDialog(null); }} />
+      )}
+      {dialog?.k === 'res' && (
+        <Chooser title={t(dialog.src === 'dev' ? `dev.${dialog.card}` : `prog.${dialog.card}`)} hint={t('dlg.chooseRes')}
+          options={resOptions(dialog.types)} onClose={() => setDialog(null)}
+          onPick={(id) => {
+            const res = RES.indexOf(id as Res);
+            act(dialog.src === 'dev' ? { type: 'playDev', card: dialog.card, res } : { type: 'progress', card: dialog.card, res });
+            setDialog(null);
+          }} />
+      )}
+      {dialog?.k === 'player' && (
+        <Chooser title={t(`prog.${dialog.card}`)} hint={t('dlg.choosePlayer')} options={playerOptions(room, dialog.seats)}
+          onClose={() => setDialog(null)} onPick={(id) => { act({ type: 'progress', card: dialog.card, player: id }); setDialog(null); }} />
+      )}
+      {dialog?.k === 'alchemist' && (
+        <AlchemistDialog onClose={() => setDialog(null)} onDone={(red, yellow) => { act({ type: 'progress', card: 'alchemist', red, yellow }); setDialog(null); }} />
+      )}
+    </div>
+  );
+}
+
+/** Seconds left before the server picks for the given seat, counting down locally between updates. */
+function useCountdown(timers: Record<string, number> | undefined, seat: number | undefined): number | null {
+  const start = seat === undefined ? undefined : timers?.[String(seat)];
+  const [left, setLeft] = useState<number | null>(start ?? null);
+  const since = useRef(Date.now());
+  useEffect(() => {
+    since.current = Date.now();
+    setLeft(start ?? null);
+    if (start === undefined) return;
+    const id = setInterval(() => setLeft(Math.max(0, start - Math.floor((Date.now() - since.current) / 1000))), 1000);
+    return () => clearInterval(id);
+  }, [start, timers]);
+  return left;
+}

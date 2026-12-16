@@ -1,0 +1,11 @@
+# Render Blueprint: Dashboard > New > Blueprint > pick this repo.
+# One Docker web service serves both the web client and the /ws WebSocket.
+services:
+  - type: web
+    name: hearthlands
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    autoDeploy: true
