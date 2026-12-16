@@ -279,12 +279,19 @@ export const RULES: ModeRules[] = [
         x('Bộ cá hết thì xáo lại cá đã dùng.', 'When the fish pile runs out, spent fish are shuffled back in.'),
       ] },
       { heading: x('Chiếc ủng cũ', 'The old boot'), body: [
-        x('Bốc phải chiếc ủng: bạn cần thêm 1 điểm để thắng. Trong lượt của mình, bạn có thể tặng ủng cho người có điểm công khai bằng hoặc cao hơn bạn.', 'Drawing the boot means you need one extra point to win. On your turn you may hand it to a player with as many public points as you or more.'),
+        x('Trong túi cá có 1 chiếc ủng cũ lẫn giữa 29 thẻ cá. Lần bốc trúng ủng thì bạn nhận chiếc ủng thay cho thẻ cá đó.', 'The fish pile hides one old boot among 29 fish tokens. A draw that turns up the boot gives you the boot instead of that fish.'),
+        x('Người giữ ủng cần thêm 1 điểm để thắng: bàn chơi tới 10 điểm thì bạn cần 11. Ủng không trừ điểm, chỉ dời đích của bạn xa thêm 1.', 'Its holder needs one more point to win: at a 10-point table you need 11. The boot takes no points away; it moves your finish line one point further.'),
+        x('Muốn bỏ ủng: trong lượt của mình, sau khi tung xúc xắc, bấm Tặng chiếc ủng và chọn một người có điểm công khai bằng hoặc cao hơn bạn. Không tốn gì, người nhận không được từ chối.', 'To get rid of it: on your turn, after rolling, press Give the boot and pick a player with as many public points as you or more. It costs nothing and they cannot refuse.'),
+        x('Ủng ở lại tới hết ván, không bao giờ quay về túi cá. Người nhận cũng tặng tiếp được theo đúng điều kiện đó, nên ủng thường trôi về phía người dẫn đầu; người đang dẫn một mình thì không tặng được cho ai.', 'The boot stays in play to the end and never goes back into the fish pile. Whoever holds it can pass it on under the same condition, so it drifts toward the leader; a player alone in the lead has nobody to give it to.'),
       ] },
     ],
     edge: [
       { q: x('Đuổi trộm khỏi bàn rồi ra 7 thì sao?', 'The robber was removed, then a 7 is rolled?'), a: x('Trộm quay lại: người tung đặt nó lên ô đất bất kỳ như thường.', 'It comes back: the roller places it on any land tile as usual.') },
       { q: x('Thẻ phát triển mua bằng cá có chơi ngay được không?', 'Can a development card bought with fish be played at once?'), a: x('Không, như thẻ mua thường: từ lượt sau.', 'No, like any bought card: from your next turn.') },
+      { q: x('Thành phố bốc 2 thẻ cá và một lần trúng ủng?', 'A city draws 2 fish and one draw is the boot?'), a: x('Ủng thay cho đúng 1 thẻ đó; lần bốc còn lại vẫn ra cá.', 'The boot replaces that one token; the other draw still gives a fish.') },
+      { q: x('So điểm để tặng ủng có tính thẻ Điểm thưởng đang giấu không?', 'Do hidden victory point cards count when comparing points to give the boot?'), a: x('Không: chỉ so điểm công khai của hai người. Thẻ giấu vẫn tính khi xét thắng.', 'No: only the two players’ public points are compared. Hidden cards still count toward winning.') },
+      { q: x('Đang giữ ủng mà đủ 10 điểm (tính cả thẻ giấu) thì có thắng trong lượt này được không?', 'You hold the boot and have 10 points (hidden cards included). Can you still win this turn?'), a: x('Được, nếu có người để tặng: ví dụ bạn 8 điểm công khai + 2 thẻ Điểm thưởng, tặng ủng cho người có từ 8 điểm công khai trở lên; đích của bạn về lại 10 và bạn thắng ngay.', 'Yes, if someone can take it: say you show 8 points and hold 2 victory point cards; give the boot to a player showing 8 or more, your target drops back to 10 and you win at once.') },
+      { q: x('Tặng ủng ngoài lượt hoặc trước khi tung xúc xắc?', 'Give the boot off-turn or before rolling?'), a: x('Không: chỉ trong lượt của mình, sau khi tung và khi không còn việc phải làm trước (như dời trộm).', 'No: only on your own turn, after rolling, once nothing else must be done first (such as moving the robber).') },
     ],
   },
   {

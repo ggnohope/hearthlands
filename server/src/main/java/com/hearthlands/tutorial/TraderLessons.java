@@ -74,8 +74,8 @@ final class TraderLessons {
                         "The fish bag also hides an old boot. Whoever catches it needs one extra point to win. Let's say you just caught it (it's in front of you now).")
                 .enter(st -> st.g.oldBoot = LEARNER)
                 .focus(st -> Focus.ui("players"))
-                .act("Bạn được tặng chiếc ủng cho người có điểm bằng hoặc cao hơn mình. Tặng nó cho Bramble.",
-                        "You may hand the boot to someone with as many points as you or more. Give it to Bramble.", Want.of("giveBoot"))
+                .act("Muốn bỏ ủng, trong lượt của mình bạn có thể tặng nó cho người có điểm công khai bằng hoặc cao hơn bạn. Bấm Tặng chiếc ủng và chọn Bramble.",
+                        "To get rid of it, on your turn you may hand the boot to someone with as many public points as you or more. Press Give the boot and pick Bramble.", Want.of("giveBoot"))
                 .focus(st -> Focus.ui("boot"))
                 .solve(st -> a("type", "giveBoot", "to", 1))
                 .quiz("Cần bao nhiêu cá để xây 1 đường miễn phí?", "How many fish build a free road?")
