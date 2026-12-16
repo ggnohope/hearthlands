@@ -253,6 +253,8 @@ async function startGame(browser, { label, lang, players, settings }) {
     const g = (await tabState(page)).game;
     if (g.turn.phase !== 'setup') break;
     const a = bySeat(g.turn.current);
+    // A bot hears of the turn a little after the tab (real latency): act on its own up-to-date view.
+    await until(async () => JSON.stringify((await a.state()).game.turn) === JSON.stringify(g.turn), 'the placing player sees the turn');
     const st = (await a.state()).game;
     const before = JSON.stringify(g.turn);
     const L = st.legal;
