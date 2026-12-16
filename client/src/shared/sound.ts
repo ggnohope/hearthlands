@@ -1,7 +1,7 @@
 /**
  * Sound effects and background music, synthesised with the Web Audio API: no audio files to load or
- * license. Browsers only allow sound after the player has touched the page, so the audio graph is
- * created on the first pointer or key press.
+ * license. Browsers only allow sound inside a user activation, so the audio graph is created (and
+ * resumed) on the player's taps, clicks and key presses; see unlock().
  */
 import { useSyncExternalStore } from 'react';
 
@@ -42,11 +42,20 @@ export function setSoundPrefs(patch: Partial<Prefs>) {
   listeners.forEach((f) => f());
   if (bus) bus.music.gain.setTargetAtTime(prefs.music ? MUSIC_LEVEL : 0, bus.ctx.currentTime, 0.3);
   if (prefs.music && wanted !== 'off') startMusic();
+  // Turning effects on answers with a chime, so the player knows sound works (also on the home page).
+  if (patch.sfx) whenRunning(() => play('collect'));
 }
 
 // ---------------------------------------------------------------- audio graph
 
-const MUSIC_LEVEL = 0.75;
+/*
+ * Levels. Measured at the output, the mix used to sit about 20 dB under ordinary web audio (dice around
+ * -32 dBFS RMS, the music around -35), so at a normal volume setting it was not heard at all. The master
+ * now lifts everything into the usual range (effects around -18 dBFS RMS, music a few dB under them) and
+ * the compressor works as a limiter that keeps peaks below full scale.
+ */
+const MASTER = 3.2;
+const MUSIC_LEVEL = 0.5;
 interface Bus { ctx: AudioContext; sfx: GainNode; music: GainNode; wet: GainNode; noise: AudioBuffer }
 let bus: Bus | null = null;
 
@@ -54,11 +63,18 @@ function makeBus(): Bus | null {
   const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return null;
   const ctx = new Ctx();
+  // iOS treats Web Audio as ambient sound, silenced by the ring/silent switch; "playback" lets the game
+  // be heard the way a video is (Safari 17+; older versions ignore it).
+  const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+  if (session) session.type = 'playback';
   const comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -14;
-  comp.ratio.value = 4;
+  comp.threshold.value = -10;
+  comp.knee.value = 6;
+  comp.ratio.value = 12;
+  comp.attack.value = 0.002;
+  comp.release.value = 0.2;
   const master = ctx.createGain();
-  master.gain.value = 0.8;
+  master.gain.value = MASTER;
   master.connect(comp).connect(ctx.destination);
   // A short, warm room: noise with an exponential tail.
   const ir = ctx.createBuffer(2, ctx.sampleRate * 2, ctx.sampleRate);
@@ -84,14 +100,43 @@ function makeBus(): Bus | null {
   return { ctx, sfx, music, wet, noise };
 }
 
+/**
+ * Creates or wakes the audio graph. Must run inside a user activation, and on touch screens that is the
+ * end of a tap (pointerup, touchend, click), not pointerdown: the HTML spec only counts pointerdown from
+ * a mouse, and iOS Safari only unlocks audio on touchend. Listening to pointerdown alone meant iPhones
+ * and iPads never got sound. The context is resumed whenever it is not running: besides "suspended",
+ * iOS reports "interrupted" after a call, the lock screen or another app took the audio.
+ */
 function unlock() {
   if (!bus) bus = makeBus();
-  if (bus?.ctx.state === 'suspended') void bus.ctx.resume();
-  if (bus && wanted !== 'off') startMusic();
+  if (!bus) return;
+  const { ctx } = bus;
+  if (ctx.state !== 'running' && ctx.state !== 'closed') {
+    ctx.resume().catch(() => { /* not an activation yet: the next tap tries again */ });
+    // Older iOS also wants a sound started inside the gesture before it opens the output.
+    const blip = ctx.createBufferSource();
+    blip.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    blip.connect(ctx.destination);
+    blip.start(0);
+  }
+  if (wanted !== 'off') startMusic();
 }
+
+/** Runs f once the audio is running (straight away, or when a pending resume completes). */
+function whenRunning(f: () => void) {
+  if (!bus) return;
+  if (bus.ctx.state === 'running') f();
+  else bus.ctx.resume().then(f, () => {});
+}
+
 if (typeof document !== 'undefined') {
-  document.addEventListener('pointerdown', unlock, { capture: true });
-  document.addEventListener('keydown', unlock, { capture: true });
+  for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+    document.addEventListener(type, unlock, { capture: true, passive: true });
+  }
+  // Back from another tab or app: wake up if the browser allows it now; otherwise the next tap will.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && bus && bus.ctx.state !== 'running') bus.ctx.resume().catch(() => {});
+  });
 }
 
 // ---------------------------------------------------------------- instruments
@@ -312,6 +357,9 @@ function startMusic() {
 function schedule(b: Bus) {
   if (playing === 'off' || b.ctx.state !== 'running') return;
   if (!prefs.music) return;
+  // A hidden tab runs this timer once a second or less; skip what was missed instead of playing it all
+  // at once when the tab comes back.
+  if (nextAt < b.ctx.currentTime) nextAt = b.ctx.currentTime + 0.05;
   while (nextAt < b.ctx.currentTime + 0.4) {
     if (step % 8 === 0 && wanted !== 'off') playing = wanted;
     const st = STYLES[playing];
