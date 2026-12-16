@@ -42,8 +42,10 @@ docker build -t hearthlands .
 docker run -p 8080:8080 hearthlands
 ```
 
-Trên Render: repo có sẵn `render.yaml` (gói free, vùng Singapore). Vào Dashboard → **New** →
-**Blueprint**, chọn repo là xong; mỗi lần push lên `main` Render tự deploy lại. Gói free ngủ sau
+Trên Render: repo có sẵn `render.yaml` (gói free, vùng Singapore). Mở
+https://render.com/deploy?repo=https://github.com/ggnohope/hearthlands (hoặc Dashboard → **New** →
+**Blueprint** → chọn repo), cho Render GitHub App quyền đọc repo, bấm **Apply**. Mỗi lần push lên
+`main` Render tự deploy lại. Gói free ngủ sau
 ~15 phút không ai vào (mở lại mất khoảng 1 phút) và không giữ phòng qua lần ngủ/deploy.
 
 **Thử nhanh chơi nhiều người** trên server bất kỳ (cần Node 22+): script giả làm 3 trình duyệt tạo
