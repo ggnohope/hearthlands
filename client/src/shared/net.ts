@@ -110,7 +110,10 @@ export function connect() {
     } else if (msg.t === 'tutorials') {
       set({ tutorials: msg.modes });
     } else if (msg.t === 'replaced') {
-      set({ replaced: true }); // the server closes this socket next; don't take the seat back
+      // Another tab or device has the seat now. Close this socket ourselves: a proxy can keep it open
+      // well after the server let go, and anything sent on it would make us take the seat back.
+      set({ replaced: true });
+      sock.close();
     } else if (msg.t === 'kicked') {
       dropRoom('kicked');
     } else if (msg.t === 'error') {
@@ -142,6 +145,7 @@ export function connect() {
 
 /** Sits back down at the table in the address bar (or restarts the lesson) on a fresh socket. */
 function rejoin() {
+  if (store.replaced) return; // the seat is in another tab until the player presses Play here
   const code = roomFromUrl();
   const token = code ? tokens()[code] : null;
   if (code && token) send({ t: 'join', code, token });

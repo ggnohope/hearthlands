@@ -105,10 +105,14 @@ function captureSocket() {
     constructor(...args) {
       super(...args);
       window.__hl.ws = this;
+      this.gotState = false; // this very socket has been sent the table (not just an older one)
       this.addEventListener('message', (e) => {
         try {
           const m = JSON.parse(e.data);
-          if (m.t === 'state') window.__hl.state = m;
+          if (m.t === 'state') {
+            window.__hl.state = m;
+            this.gotState = true;
+          }
         } catch { /* not JSON */ }
       });
     }
@@ -571,6 +575,7 @@ async function checkConnection(browser) {
   await page.evaluate(() => window.__hl.ws.close());
   await until(async () => (await sockState(page)) !== 1 || await page.locator('.banner').count() > 0, 'drop noticed', 3000).catch(() => {});
   await until(async () => (await sockState(page)) === 1 && (await page.locator('.banner').count()) === 0, 'back online', 15000).catch((e) => check(false, e.message));
+  await until(() => page.evaluate(() => window.__hl.ws.gotState), 'the table on the new socket', 10000).catch((e) => check(false, e.message));
   const back = await tabState(page);
   check(back?.you === you && !!back?.game, 'back in the same seat with the game');
 
@@ -584,7 +589,7 @@ async function checkConnection(browser) {
   await until(() => page.evaluate(() => window.__hl.ws !== window.__old && window.__hl.ws.readyState === 1), 'a fresh socket', 10000)
     .then(() => check(true, 'dead socket replaced within seconds'))
     .catch((e) => check(false, `dead socket replaced (${e.message})`));
-  await until(async () => (await tabState(page))?.you === you, 'state after the fresh socket').catch((e) => check(false, e.message));
+  await until(() => page.evaluate(() => window.__hl.ws.gotState), 'the table on the fresh socket', 10000).catch((e) => check(false, e.message));
 
   console.log('\nConnection: the same table opened in a second tab');
   const tab2 = await page.context().newPage();
@@ -596,9 +601,11 @@ async function checkConnection(browser) {
   await shot(page, 'conn-replaced');
   await page.waitForTimeout(3000);
   check(await tab2.evaluate(() => window.__hl.ws.readyState === 1 && window.__hl.state?.you != null), 'the tabs do not fight over the seat');
-  check(await sockState(page) !== 1, 'the first tab stays disconnected');
+  const firstSock = await page.evaluate(() => ({ state: window.__hl.ws?.readyState, replaced: !!document.querySelector('.banner.replaced') }));
+  check(firstSock.state !== 1, `the first tab stays disconnected (socket ${firstSock.state}, banner ${firstSock.replaced})`);
   await page.locator('.banner.replaced button').click();
   await until(async () => (await sockState(page)) === 1 && (await page.locator('.banner').count()) === 0, 'play here', 10000).catch((e) => check(false, e.message));
+  await until(() => page.evaluate(() => window.__hl.ws.gotState), 'the table after Play here', 10000).catch((e) => check(false, e.message));
   await tab2.locator('.banner.replaced').waitFor({ timeout: 5000 }).then(() => check(true, 'Play here takes the seat back'), () => check(false, 'Play here takes the seat back'));
   check(tab2.errors.length === 0, `second tab: no page errors (${tab2.errors.slice(0, 2).join(' | ')})`);
   await tab2.close();
