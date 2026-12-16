@@ -44,9 +44,14 @@ docker run -p 8080:8080 hearthlands
 
 Trên Render: repo có sẵn `render.yaml` (gói free, vùng Singapore). Mở
 https://render.com/deploy?repo=https://github.com/ggnohope/hearthlands (hoặc Dashboard → **New** →
-**Blueprint** → chọn repo), cho Render GitHub App quyền đọc repo, bấm **Apply**. Mỗi lần push lên
-`main` Render tự deploy lại. Gói free ngủ sau
+**Blueprint** → chọn repo), cho Render GitHub App quyền đọc repo, bấm **Apply**. Gói free ngủ sau
 ~15 phút không ai vào (mở lại mất khoảng 1 phút) và không giữ phòng qua lần ngủ/deploy.
+
+**CI/CD:** mỗi push và pull request chạy `.github/workflows/ci.yml` trên GitHub Actions: build client
+(typecheck), chạy mọi test server, chạy smoke test 6 người trên file jar, rồi build Docker image và
+smoke test trong giới hạn 512 MB như Render. Push lên `main` chỉ được Render deploy khi cả hai job xanh
+(`autoDeployTrigger: checksPass`); job đỏ thì bản đang chạy giữ nguyên. Đừng thêm `paths-ignore` vào
+workflow: commit không có check nào thì Render không deploy. Deploy giữa ván sẽ làm mất ván đang chơi.
 
 **Thử nhanh chơi nhiều người** trên server bất kỳ (cần Node 22+): script giả làm 3 trình duyệt tạo
 phòng, vào phòng, chat, bắt đầu, chơi hết vòng đặt nhà, tung xúc xắc, rồi rớt mạng và vào lại.
@@ -200,6 +205,7 @@ hoặc người đó rời mạng quá 15 giây, server chọn hộ để cả b
 
 ```
 Dockerfile                      build client + server trong Docker, chạy bằng JRE
+.github/workflows/ci.yml        CI: build, test, smoke test; Render chỉ deploy khi xanh
 render.yaml                     cấu hình deploy Render (Blueprint)
 scripts/smoke-multiplayer.mjs   thử nhanh nhiều người chơi qua WebSocket trên server thật
 client/                         web client (React + TypeScript + Vite), build ra client/dist/

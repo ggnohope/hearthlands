@@ -8,4 +8,5 @@ services:
     region: singapore
     dockerfilePath: ./Dockerfile
     healthCheckPath: /
-    autoDeployTrigger: commit
+    # Deploy a push to main only after GitHub Actions CI (.github/workflows/ci.yml) passes.
+    autoDeployTrigger: checksPass
