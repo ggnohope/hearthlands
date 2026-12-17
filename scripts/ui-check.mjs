@@ -5,7 +5,8 @@
 // the rules reference, layout customization (drag and drop on desktop, board resize, tray, pins and
 // the folded hand on phones), the robber/pirate choice (through the pirate lesson), a built bridge
 // (through the rivers lesson), dropped and dead sockets, a second tab, removing players and a table
-// that is gone, and checks that nothing scrolls sideways and that the page logs no errors.
+// that is gone, the private card effects (a stolen card, a bought card shown before it joins the
+// hand) and the volume sliders, and checks that nothing scrolls sideways and that the page logs no errors.
 // Screenshots go to the output folder.
 //
 //   1. Start the server:      cd server && ./mvnw spring-boot:run
@@ -13,7 +14,7 @@
 //   3. Install Playwright once, without touching package.json:
 //        cd client && npm i --no-save playwright && npx playwright install chromium
 //   4. node scripts/ui-check.mjs [client=http://localhost:5173] [out=<tmp>/hearthlands-ui-check]
-//      ONLY=home,base,ck-sea,six,pirate,bridge,connection runs a subset; a failed step leaves a FAILED-*.png screenshot.
+//      ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx runs a subset; a failed step leaves a FAILED-*.png screenshot.
 //
 // Needs Node 22+ (global WebSocket). Exits 1 if any check failed; every failure is listed at the end.
 
@@ -529,6 +530,105 @@ async function checkBridge(browser, view, lang) {
   await page.context().close();
 }
 
+// ---------------------------------------------------------------------------------- private card effects
+
+/** Plays a lesson to its end as a learner would (the guide's demo does each action), watching the page as it goes. */
+async function playLesson(page, lesson, watch) {
+  await tabSend(page, { t: 'tutorial', lesson, name: 'Tester' });
+  await until(async () => (await tabState(page))?.tutorial?.lesson === lesson, `lesson ${lesson}`);
+  let quiz = 0;
+  return until(async () => {
+    const tut = (await tabState(page))?.tutorial;
+    if (!tut) return false;
+    if (tut.done) return true;
+    if (tut.kind === 'info') await tabSend(page, { t: 'tut', op: 'next' });
+    else if (tut.kind === 'quiz') {
+      if (tut.answered != null) await tabSend(page, { t: 'tut', op: 'next' });
+      else await tabSend(page, { t: 'tut', op: 'answer', index: quiz++ % (tut.options?.length || 1) });
+    } else await tabSend(page, { t: 'tut', op: 'demo' });
+    for (let i = 0; i < 6; i++) { // the effects run for a moment after each step
+      await sleep(120);
+      await watch();
+    }
+    return false;
+  }, `the end of ${lesson}`, 90000).catch((e) => check(false, e.message));
+}
+
+async function checkFx(browser, view, lang) {
+  console.log(`\nPrivate card effects: robber and development card lessons (${view}, ${lang})`);
+  const page = await newTab(browser, view, lang);
+  await page.goto(base + '/');
+  await page.locator('.home-card').waitFor();
+  await until(() => page.evaluate(() => window.__hl.ws?.readyState === 1), 'socket');
+
+  // Bramble robs you, then you rob a rival: each side is told what moved, and the card flies.
+  const seen = { gain: '', loss: '', fly: false };
+  await playLesson(page, 'base-robber', async () => {
+    for (const tone of ['gain', 'loss']) {
+      if (seen[tone]) continue;
+      const el = page.locator(`.fx-notice.${tone}`);
+      if (await el.count()) {
+        seen[tone] = await el.first().innerText();
+        await shot(page, `fx-${tone}-${view}-${lang}`);
+      }
+    }
+    if (!seen.fly && await page.locator('.fly').count()) seen.fly = true;
+  });
+  check(/Bramble/.test(seen.loss), `the robbed player is told who took what ("${seen.loss}")`);
+  check(!!seen.gain, `the thief is told what they took ("${seen.gain}")`);
+  check(seen.fly, 'the stolen card flies between the two players');
+
+  // A bought card is shown large first and joins the hand when it lands.
+  const card = { title: '', name: '', slot: false, before: 0 };
+  await playLesson(page, 'base-dev', async () => {
+    if (card.title || !(await page.locator('.card-reveal').count())) return;
+    card.title = await page.locator('.card-reveal-title').innerText();
+    card.name = await page.locator('.card-reveal .gcard-text b').innerText();
+    card.slot = await page.locator('.dock [data-fx="card-slot"]').count() === 1;
+    card.before = await page.locator('.play-cards .gcard').count();
+    await shot(page, `fx-card-${view}-${lang}`);
+    await until(async () => !(await page.locator('.card-reveal').count()), 'the card to land', 6000).catch((e) => check(false, e.message));
+    card.after = await page.locator('.play-cards .gcard').count();
+    card.inHand = (await page.locator('.play-cards .gcard-text b').allInnerTexts()).includes(card.name);
+    card.slotGone = await page.locator('.dock [data-fx="card-slot"]').count() === 0;
+  });
+  check(!!card.title, `a bought card is shown before it joins the hand ("${card.title}": ${card.name})`);
+  check(card.slot, 'the hand keeps a place for it while it is shown');
+  check(card.after === card.before + 1 && card.inHand, `it lands in the hand (${card.before} -> ${card.after} cards)`);
+  check(!!card.slotGone, 'the place is gone once it has landed');
+  await noSideScroll(page, `card effects ${view}`);
+  check(page.errors.length === 0, `no page errors (${page.errors.slice(0, 2).join(' | ')})`);
+  await page.context().close();
+}
+
+async function checkVolume(browser, view, lang) {
+  console.log(`\nVolume sliders (${view}, ${lang})`);
+  const page = await newTab(browser, view, lang);
+  await page.goto(base + '/');
+  await page.locator('.home-card').waitFor();
+  await page.locator('.vol-btn').first().click();
+  const pop = page.locator('.vol-pop');
+  await pop.waitFor();
+  check(await pop.locator('input[type=range]').count() === 2, 'two sliders: effects and music');
+  await pop.locator('input').nth(1).fill('30');
+  await pop.locator('input').nth(0).fill('0');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('hl.sound') || '{}'));
+  check(saved.musicVol === 0.3 && saved.music === true, `music volume is remembered (${JSON.stringify(saved)})`);
+  check(saved.sfx === false, 'effects at zero count as off');
+  check(await page.locator('.sound-toggles button').first().getAttribute('aria-pressed') === 'false', 'the effects button shows them off');
+  const box = await pop.boundingBox();
+  check(box && box.x >= 0 && box.x + box.width <= VIEWS[view].width, 'the sliders fit on screen');
+  await shot(page, `volume-${view}-${lang}`);
+  await noSideScroll(page, `volume ${view}`);
+  await page.locator('.sound-toggles button').first().click();
+  const back = await page.evaluate(() => JSON.parse(localStorage.getItem('hl.sound') || '{}'));
+  check(back.sfx === true && back.sfxVol > 0, `switching effects on again restores a volume (${back.sfxVol})`);
+  await page.keyboard.press('Escape');
+  check(await pop.count() === 0, 'Escape closes the sliders');
+  check(page.errors.length === 0, `no page errors (${page.errors.slice(0, 2).join(' | ')})`);
+  await page.context().close();
+}
+
 // ---------------------------------------------------------------------------------- connection
 
 const sockState = (page) => page.evaluate(() => window.__hl.ws?.readyState);
@@ -662,7 +762,7 @@ async function checkConnection(browser) {
 
 // ---------------------------------------------------------------------------------- run
 
-// ONLY=home,base,ck-sea,six,pirate,bridge,connection runs a subset.
+// ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx runs a subset.
 const only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null;
 const want = (name) => !only || only.has(name);
 const browser = await chromium.launch();
@@ -682,6 +782,12 @@ try {
   }
   if (want('bridge')) await checkBridge(browser, 'tall', 'vi');
   if (want('connection')) await checkConnection(browser);
+  if (want('fx')) {
+    await checkFx(browser, 'desk', 'vi');
+    await checkFx(browser, 'tall', 'en');
+    await checkVolume(browser, 'desk', 'vi');
+    await checkVolume(browser, 'tall', 'en');
+  }
 } catch (e) {
   check(false, `run stopped: ${e.message}`);
 } finally {

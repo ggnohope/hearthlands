@@ -7,6 +7,7 @@ import Dock, { type Mode } from './Dock';
 import { usePanels } from './usePanels';
 import { useGameAudio } from './useGameAudio';
 import { FlyLayer, useRollFx } from './RollFx';
+import { CardReveal, useCardFx } from './CardFx';
 import { SoundToggles } from '../../shared/Prefs';
 import {
   AlchemistDialog, Chooser, DiscardDialog, FishDialog, GameOver, GiveDialog, Modal, OffersPanel, PickDialog, playerOptions,
@@ -50,7 +51,9 @@ export default function GameScreen({ state }: { state: StateMsg }) {
   const [mode, setMode] = useState<Mode>({ k: 'idle' });
   const panels = usePanels();
   useGameAudio(g, you);
-  const rollFx = useRollFx(g, you);
+  const seatNames = room.seats.map((s) => s.name);
+  const rollFx = useRollFx(g, you, seatNames);
+  const cardFx = useCardFx(g);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [setupShip, setSetupShip] = useState(false);
   const [barbFrom, setBarbFrom] = useState<number | null>(null);
@@ -555,6 +558,7 @@ export default function GameScreen({ state }: { state: StateMsg }) {
         {leftColumn && !editing && <div className="splitter v left-split" data-tip={t('ui.resize')} {...panels.handle('left')} />}
         {sideColumn && !editing && <div className="splitter v side-split" data-tip={t('ui.resize')} {...panels.handle('side')} />}
         <Board g={g} colors={colors} mine={PLAYER_COLORS[colors[you]] ?? '#999'} names={names} targets={targets} onPick={onPick} onPiece={onPiece} focus={tut?.focus} coarse={coarse} tight={compact} rollHot={rollFx.hot} />
+        {rollFx.notice && <div key={rollFx.notice.id} className={`fx-notice ${rollFx.notice.tone}`} role="status">{rollFx.notice.text}</div>}
         {!compact && leftFloats && deskLeft.length > 0 && (
           <div className="float-left">{deskLeft.map((id) => <Fragment key={id}>{panelNodes[id]}</Fragment>)}</div>
         )}
@@ -668,10 +672,12 @@ export default function GameScreen({ state }: { state: StateMsg }) {
         setupShip={setupShip}
         setSetupShip={setSetupShip}
         held={rollFx.held}
+        heldCards={cardFx.held}
         mini={handMini}
         onFold={compact && !tut ? (m) => setPhone({ handMini: m }) : undefined}
       />
       <FlyLayer flights={rollFx.flights} onLand={rollFx.landed} />
+      {cardFx.current && <CardReveal key={cardFx.current.id} note={cardFx.current} you={you} names={seatNames} onDone={cardFx.done} />}
       <DragLabel drag={desk.drag} />
       <div className="sr-only" aria-live="polite">{desk.said}</div>
       {rulesOpen && <RulesQuick settings={room.settings} players={g.players.length} onClose={() => setRulesOpen(false)} />}

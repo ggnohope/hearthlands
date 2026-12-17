@@ -30,13 +30,15 @@ interface Props {
   setSetupShip: (v: boolean) => void;
   /** Cards from the last roll still flying in (see RollFx); shown once they land. */
   held?: Record<string, number>;
+  /** Development and progress cards still being shown (see CardFx), by `kind:id`; they join the hand when they land. */
+  heldCards?: Record<string, number>;
   /** Phones: the hand is folded to one row (resource counts and the main button). */
   mini?: boolean;
   /** Phones: fold or unfold the hand; absent where folding is not offered. */
   onFold?: (mini: boolean) => void;
 }
 
-export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, openFish, openBoot, openGoldBuy, setupShip, setSetupShip, held = {}, mini, onFold }: Props) {
+export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, openFish, openBoot, openGoldBuy, setupShip, setSetupShip, held = {}, heldCards = {}, mini, onFold }: Props) {
   const me = g.me!;
   const L = g.legal ?? {};
   const turn = g.turn;
@@ -52,9 +54,12 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
   const setupToggle = turn.phase === 'setup' && myTurn && turn.setupStep === 'road' && (L.ships?.length ?? 0) > 0;
   const showActions = setupToggle || (turn.phase === 'roll' && myTurn && noTasks) || canBuild || mode.k !== 'idle';
 
+  const minus = (groups: [string, number][], kind: string) =>
+    groups.map(([c, n]): [string, number] => [c, n - (heldCards[`${kind}:${c}`] ?? 0)]).filter(([, n]) => n > 0);
   const devGroups = groupCards(me.dev);
-  const newGroups = groupCards(me.devNew);
-  const progressGroups = groupCards(me.progress);
+  const newGroups = minus(groupCards(me.devNew), 'dev');
+  const progressGroups = minus(groupCards(me.progress), 'progress');
+  const incoming = Object.values(heldCards).reduce((a, b) => a + b, 0);
   const devPlayable = (c: string) =>
     c !== 'vp' && myTurn && noTasks && !turn.devPlayed && (turn.phase === 'main' || (turn.phase === 'roll' && c === 'knight'));
   const progressPlayable = (c: string) =>
@@ -178,7 +183,7 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
             </button>
           )}
         </div>
-        {(devGroups.length > 0 || newGroups.length > 0 || me.progress.length > 0) && (
+        {(devGroups.length > 0 || me.devNew.length > 0 || me.progress.length > 0) && (
           <div className="play-cards" data-tut="cards">
             {devGroups.map(([c, n]) => (
               <GameCard key={c} id={c} kind="dev" count={n} tut={`card-${c}`} disabled={!devPlayable(c)} onClick={() => onCard(c, 'dev')} />
@@ -189,6 +194,7 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
             {progressGroups.map(([c, n]) => (
               <GameCard key={`p-${c}`} id={c} kind="progress" count={n} tut={`card-${c}`} disabled={!progressPlayable(c)} onClick={() => onCard(c, 'progress')} />
             ))}
+            {incoming > 0 && <span className="card-slot" data-fx="card-slot" aria-hidden="true" />}
           </div>
         )}
       </section>

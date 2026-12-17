@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { GameJ, LogJ } from '../../shared/types';
+import type { GameJ, LogJ, NoteJ } from '../../shared/types';
+import { t } from '../../shared/i18n';
 import { play } from '../../shared/sound';
 import { RES_COLORS, ResIcon } from '../../theme/art';
 
@@ -9,7 +10,12 @@ import { RES_COLORS, ResIcon } from '../../theme/art';
  * players' on their row). Amounts come from the server's log, so bank shortages are respected.
  * Trades fly the same way: a bank trade sends the cards given to the middle of the board and the
  * card bought back, a trade between players swaps the cards between their rows (or your hand).
+ * Cards stolen, taken or given in secret fly only for the two players involved: the server tells
+ * nobody else what they were (see the notes in the player's own view).
  */
+
+/** A short line for the two players a secret card move concerns. */
+export interface FxNotice { id: number; text: string; tone: 'gain' | 'loss' }
 
 export interface RollHot { key: number; hexes: number[]; blocked: number[] }
 /** mine: the card lands in your hand (it is held back from the hand until then). to: pulses on landing. */
@@ -21,8 +27,8 @@ const TERRAIN: Record<string, [string, string?]> = {
 };
 const HOT_MS = 1700, FLY_AT = 900, FLY_MS = 820, STAGGER = 85, MAX_FLIGHTS = 20, TRADE_STAGGER = 110;
 
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-const shown = (el: Element | null) => {
+export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const shown = (el: Element | null) => {
   if (!el) return false;
   const b = el.getBoundingClientRect();
   return b.width > 0 && b.height > 0 && b.bottom > 0 && b.right > 0 && b.top < innerHeight && b.left < innerWidth;
@@ -72,8 +78,14 @@ function sources(g: GameJ, hexes: number[], seat: number, r: string) {
   return out;
 }
 
-export function useRollFx(g: GameJ, you: number) {
+/** Note ids live apart from log ids: their flight batches start here. */
+const NOTE_BATCH = 1_000_000;
+const NOTICE_MS = 3800;
+
+export function useRollFx(g: GameJ, you: number, names: string[] = []) {
   const [hot, setHot] = useState<RollHot | null>(null);
+  const [notice, setNotice] = useState<FxNotice | null>(null);
+  const seenNote = useRef(-1);
   const [flights, setFlights] = useState<Flight[]>([]);
   /** Your cards still in the air, by type: the hand shows them only once they land. */
   const [held, setHeld] = useState<Counts>({});
@@ -189,6 +201,48 @@ export function useRollFx(g: GameJ, you: number) {
     setFlights((fs) => [...fs, ...list]);
   };
 
+  /** Cards that went between you and one other player out of everyone else's sight. */
+  const movedFx = (n: Extract<NoteJ, { k: 'moved' }>) => {
+    const got = n.to === you;
+    const cards = Object.entries(n.cards).filter(([, c]) => c > 0);
+    const what = cards.map(([r, c]) => `${c} ${t(`res.${r}`)}`).join(', ');
+    setNotice({ id: n.id, text: t(`fx.${n.how}.${got ? 'got' : 'lost'}`, { p: names[got ? n.from : n.to] ?? '?', cards: what }), tone: got ? 'gain' : 'loss' });
+    later(() => setNotice((x) => (x?.id === n.id ? null : x)), NOTICE_MS);
+    if (n.how !== 'give') play('steal');
+    if (reducedMotion()) {
+      if (got) play('collect');
+      return;
+    }
+    const batch = NOTE_BATCH + n.id;
+    const list: Flight[] = [];
+    let sounds = 0;
+    for (const [r, c] of cards) {
+      for (let i = 0; i < c && list.length < MAX_FLIGHTS; i++) {
+        const from = seatEl(n.from, you, r), to = seatEl(n.to, you, r);
+        if (!from || !to) continue;
+        list.push(flight(batch, list.length, r, from, to, 180 + list.length * TRADE_STAGGER, got, got && sounds++ < 1));
+      }
+    }
+    if (!list.length) return;
+    const need: Counts = {};
+    for (const f of list) if (f.mine) need[f.r] = (need[f.r] ?? 0) + 1;
+    hold(batch, need);
+    later(() => release(batch), Math.max(...list.map((f) => f.delay)) + FLY_MS + 500);
+    setFlights((fs) => [...fs, ...list]);
+  };
+
+  useLayoutEffect(() => {
+    const notes = g.me?.notes ?? [];
+    const last = notes.length ? notes[notes.length - 1].id : 0;
+    if (seenNote.current < 0 || last < seenNote.current) {
+      seenNote.current = last; // notes from before this page opened are history
+      return;
+    }
+    const fresh = notes.filter((n) => n.id > seenNote.current);
+    seenNote.current = last;
+    for (const n of fresh) if (n.k === 'moved') movedFx(n);
+  }, [g.me?.notes]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // A layout effect, so cards flying to your hand are held back before the new count is painted.
   useLayoutEffect(() => {
     const last = g.log.length ? g.log[g.log.length - 1].id : 0;
@@ -206,7 +260,7 @@ export function useRollFx(g: GameJ, you: number) {
     setFlights((fs) => fs.filter((x) => x.id !== f.id));
     if (f.mine) release(f.batch, { [f.r]: 1 });
   };
-  return { hot, flights, held, landed };
+  return { hot, flights, held, landed, notice };
 }
 
 export function FlyLayer({ flights, onLand }: { flights: Flight[]; onLand: (f: Flight) => void }) {

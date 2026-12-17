@@ -12,14 +12,22 @@ export type Mood = 'off' | 'setup' | 'calm' | 'tension' | 'finale';
 // ---------------------------------------------------------------- preferences
 
 const KEY = 'hl.sound';
-type Prefs = { sfx: boolean; music: boolean };
+/** sfx and music switch each part on or off; sfxVol and musicVol (0 to 1) are their volume sliders. */
+type Prefs = { sfx: boolean; music: boolean; sfxVol: number; musicVol: number };
+const DEFAULT_PREFS: Prefs = { sfx: true, music: true, sfxVol: 1, musicVol: 1 };
+const clamp01 = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : d);
 let prefs: Prefs = (() => {
   try {
-    return { sfx: true, music: true, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } as Prefs;
+    const p = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } as Prefs;
+    return { ...p, sfxVol: clamp01(p.sfxVol, 1), musicVol: clamp01(p.musicVol, 1) };
   } catch {
-    return { sfx: true, music: true };
+    return DEFAULT_PREFS;
   }
 })();
+/** Slider to gain: squared, so the low end of the slider is not all loud (closer to how loudness is heard). */
+const taper = (v: number) => v * v;
+const sfxGain = () => (prefs.sfx ? taper(prefs.sfxVol) : 0);
+const musicGain = () => (prefs.music ? MUSIC_LEVEL * taper(prefs.musicVol) : 0);
 const listeners = new Set<() => void>();
 const subscribe = (f: () => void) => {
   listeners.add(f);
@@ -33,6 +41,7 @@ export function useSoundPrefs(): Prefs {
 }
 
 export function setSoundPrefs(patch: Partial<Prefs>) {
+  const before = prefs;
   prefs = { ...prefs, ...patch };
   try {
     localStorage.setItem(KEY, JSON.stringify(prefs));
@@ -40,10 +49,18 @@ export function setSoundPrefs(patch: Partial<Prefs>) {
     /* private mode */
   }
   listeners.forEach((f) => f());
-  if (bus) bus.music.gain.setTargetAtTime(prefs.music ? MUSIC_LEVEL : 0, bus.ctx.currentTime, 0.3);
+  if (bus) {
+    bus.music.gain.setTargetAtTime(musicGain(), bus.ctx.currentTime, 0.3);
+    bus.sfx.gain.setTargetAtTime(sfxGain(), bus.ctx.currentTime, 0.05);
+  }
   if (prefs.music && wanted !== 'off') startMusic();
   // Turning effects on answers with a chime, so the player knows sound works (also on the home page).
-  if (patch.sfx) whenRunning(() => play('collect'));
+  if (patch.sfx && !before.sfx) whenRunning(() => play('collect'));
+}
+
+/** A sample of the effects at the current volume, for the slider. */
+export function previewSfx() {
+  whenRunning(() => play('collect'));
 }
 
 // ---------------------------------------------------------------- audio graph
@@ -88,10 +105,11 @@ function makeBus(): Bus | null {
   wet.gain.value = 0.28;
   wet.connect(verb).connect(master);
   const sfx = ctx.createGain();
+  sfx.gain.value = sfxGain();
   sfx.connect(master);
   sfx.connect(wet);
   const music = ctx.createGain();
-  music.gain.value = prefs.music ? MUSIC_LEVEL : 0;
+  music.gain.value = musicGain();
   music.connect(master);
   music.connect(wet);
   const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);

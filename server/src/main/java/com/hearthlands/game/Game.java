@@ -128,6 +128,15 @@ public class Game {
     private int logSeq;
 
     /**
+     * News only some players may know: the card a player drew, what a thief took and from whom. The log
+     * tells everyone that it happened; a note tells the players involved what it was. GameView sends
+     * each seat its own notes and nobody else's.
+     */
+    public record Note(int id, List<Integer> to, Map<String, Object> data) {}
+    public final List<Note> notes = new ArrayList<>();
+    private int noteSeq;
+
+    /**
      * Tutorials only: dice, event-die faces and barbarian landing rolls to use next, in order.
      * Real games never fill these, so they stay driven by the seeded random generator.
      */
@@ -798,6 +807,7 @@ public class Game {
         players[from].hand.add(c, -1);
         players[to].hand.add(c, 1);
         log("stole", "player", to, "from", from);
+        noteMoved(from, to, Map.of(Bag.NAMES[c], 1), "steal");
     }
 
     private void discard(int seat, Bag cards) {
@@ -996,7 +1006,10 @@ public class Game {
         String card = devDeck.remove(devDeck.size() - 1);
         log("boughtDev", "player", seat);
         if (ba) baCard(seat, card);
-        else p.devNew.add(card);
+        else {
+            p.devNew.add(card);
+            noteCard(seat, "dev", card);
+        }
     }
 
     private void playDev(int seat, String card, Map<String, Object> a) {
@@ -1116,10 +1129,12 @@ public class Game {
         if (card.equals("printer") || card.equals("constitution")) {
             pl.progressVP++;
             log("progressVP", "player", p, "card", card);
+            note(List.of(p), "card", "kind", "progress", "card", card, "vp", true);
             return;
         }
         pl.progress.add(card);
         log("progressDrawn", "player", p, "track", TRACKS[track]);
+        noteCard(p, "progress", card);
         if (pl.progress.size() > 4 && pending.stream().noneMatch(t -> t.player == p && t.type.equals("progressDiscard")))
             addTask("progressDiscard", p, group);
     }
@@ -1365,6 +1380,7 @@ public class Game {
                     if (o.hand.commodities() == 0) continue;
                     p.hand.add(r, -1);
                     o.hand.add(r, 1);
+                    noteMoved(seat, o.seat, Map.of(Bag.NAMES[r], 1), "give");
                     addTask("give", o.seat, g, "to", seat, "count", 1, "commodities", true);
                 }
             }
@@ -1489,6 +1505,7 @@ public class Game {
         players[t.num("to")].hand.add(cards);
         pending.remove(t);
         log("gave", "player", seat, "to", t.num("to"), "count", cards.total());
+        noteMoved(seat, t.num("to"), cards.toJson(), "give");
     }
 
     private void takeCards(int seat, Bag cards) {
@@ -1500,6 +1517,7 @@ public class Game {
         players[seat].hand.add(cards);
         pending.remove(t);
         log("took", "player", seat, "from", from.seat, "count", cards.total());
+        noteMoved(from.seat, seat, cards.toJson(), "take");
     }
 
     private void takeProgress(int seat, String card) {
@@ -1511,6 +1529,8 @@ public class Game {
         players[seat].progress.add(card);
         pending.remove(t);
         log("tookProgress", "player", seat, "from", from.seat);
+        note(List.of(seat), "card", "kind", "progress", "card", card, "from", from.seat);
+        note(List.of(from.seat), "cardLost", "kind", "progress", "card", card, "to", seat);
         if (players[seat].progress.size() > 4) addTask("progressDiscard", seat, ++groupSeq);
     }
 
@@ -2079,6 +2099,7 @@ public class Game {
         players[victim].hand.add(c, -1);
         players[seat].hand.add(c, 1);
         log("stole", "player", seat, "from", victim);
+        noteMoved(victim, seat, Map.of(Bag.NAMES[c], 1), "steal");
     }
 
     // =====================================================================================
@@ -2169,12 +2190,17 @@ public class Game {
                 int c = players[target].hand.random(rng, 0, Bag.RESOURCES);
                 players[target].hand.add(c, -1);
                 p.hand.add(c, 1);
+                noteMoved(target, seat, Map.of(Bag.NAMES[c], 1), "steal");
             }
             case 4 -> takeFromBank(p, res, 1);
             case 5 -> freeRoads++;
             case 7 -> {
                 if (ck) drawProgress(seat, track, ++groupSeq);
-                else p.devNew.add(devDeck.remove(devDeck.size() - 1));
+                else {
+                    String card = devDeck.remove(devDeck.size() - 1);
+                    p.devNew.add(card);
+                    noteCard(seat, "dev", card);
+                }
             }
         }
     }
@@ -2409,6 +2435,31 @@ public class Game {
     private boolean validHex(int h) { return h >= 0 && h < b.hexes.size(); }
     private boolean validVertex(int v) { return v >= 0 && v < vOwner.length; }
     private boolean validEdge(int e) { return e >= 0 && e < eOwner.length; }
+
+    private void note(List<Integer> to, String k, Object... kv) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", ++noteSeq);
+        m.put("k", k);
+        for (int i = 0; i < kv.length; i += 2) if (kv[i + 1] != null) m.put((String) kv[i], kv[i + 1]);
+        notes.add(new Note(noteSeq, to, m));
+        if (notes.size() > 40) notes.remove(0);
+    }
+
+    /** Cards that went from one player to another out of sight of the rest. */
+    private void noteMoved(int from, int to, Map<String, ?> cards, String how) {
+        if (!cards.isEmpty()) note(List.of(from, to), "moved", "from", from, "to", to, "cards", cards, "how", how);
+    }
+
+    private void noteCard(int seat, String kind, String card) {
+        note(List.of(seat), "card", "kind", kind, "card", card);
+    }
+
+    /** The notes one seat may see, oldest first. */
+    public List<Map<String, Object>> notesFor(int seat) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Note n : notes) if (n.to().contains(seat)) out.add(n.data());
+        return out;
+    }
 
     void log(String k, Object... kv) {
         Map<String, Object> m = new LinkedHashMap<>();

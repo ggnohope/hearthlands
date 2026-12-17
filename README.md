@@ -166,6 +166,11 @@ The look is a table option (`settings.theme`), not a per-player one:
   then each resource card flies from the tile to its receiver: to the right card in your hand, or to
   another player's row. The number on a card only goes up when the card lands. With "reduce motion" set,
   only the tiles light up and no cards fly.
+- **Secret cards:** a development or progress card you receive is shown large in the middle of the
+  screen, then flies into your hand (it waits in a dashed slot until it lands). A stolen, taken or given
+  card flies from the loser's hand to the taker, with a line saying what it was. Only the two players
+  involved see it: the server names the card to them alone (`notes` in each player's own view), everyone
+  else only reads in the log that it happened.
 - **Robber or pirate:** when a 7 (or a Knight card) lets you move either the robber or the pirate, you
   first pick which one, then only land or only sea tiles light up; "Change" goes back to the choice.
 - **Cards and improvements:** every development and progress card has its own ink medallion and a band in
@@ -176,7 +181,8 @@ The look is a table option (`settings.theme`), not a per-player one:
 - **Sound:** dice, placing pieces, improvements, trades, the robber, barbarians, your turn, victory; the
   background music follows the game phase (setup, normal, barbarians close, someone about to win). All
   synthesized with Web Audio (`client/src/shared/sound.ts`), no audio files. Toggle with the speaker and
-  note buttons (in the status bar, in the ☰ drawer on phones, or on the home page).
+  note buttons (in the status bar, in the ☰ drawer on phones, or on the home page); the slider button next
+  to them sets the effects and music volumes separately, remembered on this device.
 - **Custom layout:** drag the edges between the board and the side columns, or between the players panel
   and the log, to resize (double-click resets). **Customize layout** (the grid button in the top bar)
   lets you drag panels to reorder them or move them between the left and right columns; each panel also

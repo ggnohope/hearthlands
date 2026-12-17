@@ -118,7 +118,15 @@ export interface MeJ {
   fish: number[];
   vp: number;
   rates: number[];
+  /** News for this seat alone, oldest first (see Game.notes on the server). */
+  notes?: NoteJ[];
 }
+
+/** A card you drew, a card taken from you, or cards that went between you and one other player. */
+export type NoteJ =
+  | { id: number; k: 'card'; kind: 'dev' | 'progress'; card: string; vp?: boolean; from?: number }
+  | { id: number; k: 'cardLost'; kind: 'dev' | 'progress'; card: string; to: number }
+  | { id: number; k: 'moved'; from: number; to: number; cards: Record<string, number>; how: 'steal' | 'take' | 'give' };
 
 export interface LegalJ {
   setupVertices?: number[];

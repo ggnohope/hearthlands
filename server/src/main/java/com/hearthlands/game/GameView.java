@@ -209,7 +209,7 @@ public final class GameView {
         int[] rates = new int[Bag.SIZE];
         for (int t = 0; t < Bag.SIZE; t++) rates[t] = g.rate(seat, t);
         return obj("seat", seat, "hand", p.hand.toJson(), "dev", p.dev, "devNew", p.devNew, "progress", p.progress,
-                "fish", p.fish, "vp", g.totalVP(seat), "rates", rates);
+                "fish", p.fish, "vp", g.totalVP(seat), "rates", rates, "notes", g.notesFor(seat));
     }
 
     private static Map<String, Object> legal(Game g, int seat) {
