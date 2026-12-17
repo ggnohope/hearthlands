@@ -14,7 +14,7 @@ import {
   TakeDialog, TakeProgressDialog, CaravanBidDialog,
   ProgressDiscardDialog, ProgressPickDialog, resOptions, TradeDialog, TwoResDialog, type TradeInit,
 } from './Dialogs';
-import { BarbarianChip, BarbarianPanel, DicePanel, ImprovementsPanel, LeaderChip, LogChat, LogChip, PlayersPanel, PlayerStrip } from './Panels';
+import { BarbarianChip, BarbarianPanel, DicePanel, ImprovementsPanel, LeaderChip, LogChat, LogChip, PlayersPanel, PlayerStrip, RecentLog } from './Panels';
 import { useCoarsePointer, useLayout } from '../../shared/useLayout';
 import { activeTask, canAfford, COMMODITIES, COSTS, RESOURCES, TRACKS } from './rules';
 import { PLAYER_COLORS } from '../../theme/art';
@@ -633,6 +633,8 @@ export default function GameScreen({ state }: { state: StateMsg }) {
       {layout === 'tall' && trayH > 0 && drawerIds.length > 0 && (
         <Tray ids={drawerIds} tab={phone.tab} panels={panelNodes} onTab={(id) => setPhone({ tab: id })} />
       )}
+      {/* Sideways, the room above the hand (the guide's place in a lesson) shows the latest log lines; folding the hand shows more. */}
+      {layout === 'wide' && !tut && <RecentLog g={g} room={room} onOpen={() => openDrawer('log')} />}
       {sideColumn && (
         <DeskColumn col="right" className="side" ids={deskRight} panels={panelNodes} editing={editing} drag={desk.drag} onGrip={desk.grip}
           onStep={(id, dir) => desk.step(id, { left: deskLeft, right: deskRight }, dir)}

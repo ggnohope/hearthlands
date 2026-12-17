@@ -369,6 +369,8 @@ export default function Board({ g, colors, mine, names, targets, onPick, onPiece
         style={{ ['--mine' as string]: mine }}
         viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
         onWheel={onWheel}
+        // A long press shows the spot's details, not the browser's own menu.
+        onContextMenu={(e) => { if (coarse) e.preventDefault(); }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

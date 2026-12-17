@@ -104,14 +104,19 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
           else setMode(active ? { k: 'idle' } : { k: 'build', what });
         }}
       >
-        <svg viewBox="-30 -30 60 60" width={34} height={34} aria-hidden="true">{icon}</svg>
-        <span className="build-label">{t(`build.${what}`)}</span>
-        <span className="cost">
-          {isFree ? <em>0</em> : Object.entries(cost).map(([r, n]) => (
-            <span key={r} className="cost-item">
-              {Array.from({ length: n ?? 0 }, (_, i) => <ResIcon key={i} r={r} size={13} />)}
-            </span>
-          ))}
+        {/* The inner box lets phones rearrange icon, name and cost by the tile's own width. */}
+        <span className="build-in">
+          <svg viewBox="-30 -30 60 60" width={34} height={34} aria-hidden="true">{icon}</svg>
+          <span className="build-label">{t(`build.${what}`)}</span>
+          {/* One icon per card; phones show one icon per resource with its count instead (.cost-n). */}
+          <span className="cost">
+            {isFree ? <em>0</em> : Object.entries(cost).map(([r, n]) => (
+              <span key={r} className="cost-item">
+                {Array.from({ length: n ?? 0 }, (_, i) => <ResIcon key={i} r={r} size={13} />)}
+                {(n ?? 0) > 1 && <b className="cost-n">{n}</b>}
+              </span>
+            ))}
+          </span>
         </span>
       </button>
     );
@@ -217,15 +222,25 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
             {buildBtn('settlement', L.settlements, <g transform="scale(1.4)"><Settlement c={pc} /></g>)}
             {buildBtn('city', L.cities, <g transform="scale(1.05)"><City c={pc} /></g>)}
             {ck && buildBtn('knight', L.knights, <g transform="scale(1.2) translate(0 4)"><Knight c={pc} level={1} active /></g>)}
-            {ck && buildBtn('wall', L.walls, <g transform="scale(1.4)"><rect x={-18} y={-6} width={36} height={12} rx={3} fill="#b7ae9e" stroke="var(--ink)" strokeWidth={2} /></g>)}
-            {!ck && buildBtn('dev', undefined, <rect x={-14} y={-19} width={28} height={38} rx={5} fill="#8f6bb3" stroke="var(--ink)" strokeWidth={3} />)}
+            {ck && buildBtn('wall', L.walls, (
+              <g transform="scale(1.3)">
+                <path d="M-18 9 V-4 H-13 V-9 H-7 V-4 H-3 V-9 H3 V-4 H7 V-9 H13 V-4 H18 V9 Z" fill="#b7ae9e" stroke="var(--ink)" strokeWidth={2} strokeLinejoin="round" />
+                <path d="M-18 2.5 H18 M-6 2.5 V9 M6 2.5 V9 M0 -4 V2.5" fill="none" stroke="var(--ink)" strokeWidth={1.4} opacity={0.55} />
+              </g>
+            ))}
+            {!ck && buildBtn('dev', undefined, (
+              <g>
+                <rect x={-14} y={-19} width={28} height={38} rx={5} fill="#8f6bb3" stroke="var(--ink)" strokeWidth={3} />
+                <text y={8} textAnchor="middle" fontSize={24} fontWeight={800} fill="#fff" fontFamily="var(--display)">?</text>
+              </g>
+            ))}
           </div>
         )}
         <div className="turn-buttons">
           {/* Off-turn players don't open trades: they counter an offer from its card on the trading table. */}
           {mainTurn && <button data-tut="trade" onClick={openTrade}>{t('act.trade')}</button>}
           {mainTurn && g.players[you].boot && <button data-tut="boot" onClick={openBoot}>{t('act.giveBoot')}</button>}
-          {mode.k !== 'idle' && <button onClick={() => setMode({ k: 'idle' })}>{t('act.cancel')}</button>}
+          {mode.k !== 'idle' && <button data-act="cancel" onClick={() => setMode({ k: 'idle' })}>{t('act.cancel')}</button>}
           {mainTurn && <button className="primary" data-tut="end" onClick={() => act({ type: 'endTurn' })}>{t('act.end')}</button>}
           {sbTurn && <button className="primary" data-tut="pass" onClick={() => act({ type: 'sbPass' })}>{t('act.pass')}</button>}
         </div>

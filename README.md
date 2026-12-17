@@ -193,10 +193,12 @@ The look is a table option (`settings.theme`), not a per-player one:
 
 The interface picks a layout from the screen size (`client/src/shared/useLayout.ts`):
 
-- **Phone upright** (and portrait tablets): status bar and ☰ button on top, a player strip that scrolls
-  sideways (tap for details), the board in the middle, cards and build buttons at the bottom. Log, chat,
-  players, the barbarian ship and city improvements live in the ☰ drawer (with a dot for new messages).
-- **Phone sideways:** the board on the left, the controls column on the right.
+- **Phone upright** (and portrait tablets): status bar and ☰ button on top, a strip with every player in
+  view, even six on a small phone (name, then points and cards; tap for details), the board in the middle,
+  cards and build buttons at the bottom. Log, chat, players, the barbarian ship and city improvements
+  live in the ☰ drawer (with a dot for new messages).
+- **Phone sideways:** the board on the left, the controls column on the right; the room above the hand
+  shows the latest log lines (tap for the whole log), more of them with the hand folded.
 - **Board size:** upright, drag the grip under the board upwards to shrink the board and open a panel
   tray beneath it (players, log, barbarians, improvements behind tabs), or down again to give the board
   the room back. Sideways, drag the grip at the board's right edge to trade board width for the controls
@@ -205,10 +207,20 @@ The interface picks a layout from the screen size (`client/src/shared/useLayout.
   and while you pick a spot on the board.
 - **Customize layout** in the ☰ drawer: reorder the drawer panels with ↑/↓ buttons and pin up to two
   panels (dice, barbarians, log…) as small chips over the board.
+- **Build buttons** always show their cost (one icon per resource, with a count). Up to four kinds sit in
+  one row with their names; five or more (ships, bridges, knights, walls), or a narrow screen, take two
+  rows, with the name where it fits. A long press shows name, cost and what is missing. While a piece or
+  card is being placed, Cancel takes Trade's place, so the board does not jump.
 - Pinch (or the +/− buttons) zooms the board, dragging pans it; corner, edge and tile touch targets are
   enlarged on touch screens; the board is cropped to the land so no space is wasted on empty sea.
+- Touch targets are at least 44 px; small buttons (zoom, steppers, close, fold) get an invisible margin
+  that takes the tap too. A long press shows a tooltip, not the browser's menu, and a swipe down at the
+  table never reloads the page.
 - Dialogs (discard, pick resources, trade…) slide up from the bottom as sheets; the tutorial guide folds
-  away and scrolls to the button to press.
+  away and scrolls to the button to press. Focus moves into a dialog, and Escape closes one that can be
+  closed.
+- Held sideways, the home page puts the picture beside the name field, so the buttons are on the first
+  screen.
 - The lobby has a sticky "Start" bar at the bottom for the host.
 
 ## What is in the game

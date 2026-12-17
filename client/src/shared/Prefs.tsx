@@ -66,7 +66,10 @@ function VolumePop({ anchor, onClose }: { anchor: HTMLElement; onClose: () => vo
   useLayoutEffect(() => {
     const place = () => {
       const b = anchor.getBoundingClientRect();
-      setPos({ top: b.bottom + 8, left: Math.max(8, Math.min(innerWidth - POP_W - 8, b.right - POP_W)) });
+      // Under the button, or above it when the button sits low (the home page on a phone held sideways).
+      const h = ref.current?.offsetHeight ?? 0;
+      const top = b.bottom + 8 + h > innerHeight - 8 && b.top - 8 - h >= 8 ? b.top - 8 - h : b.bottom + 8;
+      setPos({ top, left: Math.max(8, Math.min(innerWidth - POP_W - 8, b.right - POP_W)) });
     };
     place();
     addEventListener('resize', place);

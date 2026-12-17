@@ -166,6 +166,9 @@ input, select {
 
 /* ---------------------------------------------------------------- game layout */
 
+/* No pull-to-refresh at the table: a swipe down on the hand or the status bar must not reload the game. */
+html:has(.game), body:has(.game) { overscroll-behavior: none; }
+
 .game {
   --side-w: clamp(300px, 22vw, 480px);
   --left-w: clamp(200px, 14vw, 320px);
@@ -439,6 +442,7 @@ button.res-card.goldcard { background: #fbe7a6; }
 .build-label { font-size: 12px; }
 .cost { display: flex; gap: 3px; min-height: 13px; }
 .cost-item { display: inline-flex; }
+.cost-n { display: none; }
 .cost em { font-style: normal; font-weight: 700; font-size: 12px; color: var(--ok); }
 .turn-buttons { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 
@@ -448,6 +452,7 @@ button.res-card.goldcard { background: #fbe7a6; }
 .modal { overscroll-behavior: contain; background: var(--paper); border: 2px solid var(--ink); border-radius: 18px; box-shadow: var(--shadow-lg); padding: 20px; width: min(520px, 100%); max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 .modal.wide { width: min(760px, 100%); }
 .modal h2 { font-size: 24px; }
+.modal:focus { outline: none; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .picker { display: flex; gap: 6px; flex-wrap: wrap; }
 .pick-col { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 6px; border: 2px solid var(--ink); border-radius: 12px; min-width: 76px; }
@@ -785,32 +790,35 @@ button.gcard { cursor: pointer; }
 .game:is(.layout-tall, .layout-wide) .status { border-radius: 18px; align-items: center; }
 .game:is(.layout-tall, .layout-wide) .status-text { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.15; }
 .game:is(.layout-tall, .layout-wide) .countdown { flex: none; margin: 0; font-size: 12px; }
-:root[data-theme] .drawer-btn { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 36px; padding: 0 10px; position: relative; border-radius: 999px; }
+:root[data-theme] .drawer-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 44px; min-width: 44px; padding: 0 10px; position: relative; border-radius: 999px; }
 :root[data-theme] .drawer-btn.on { background: var(--ink); color: var(--paper); }
 .drawer-barb { font: 700 12px/1 var(--body); }
 .drawer-btn .unread { position: absolute; top: -6px; right: -6px; }
 
-.game:is(.layout-tall, .layout-wide) .strip { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 1px 1px 3px; min-width: 0; }
-.strip::-webkit-scrollbar, .game:is(.layout-tall, .layout-wide) :is(.res-cards, .play-cards, .builds)::-webkit-scrollbar { display: none; }
+/* Every player in view at once, even six on a small phone: equal columns, each chip on two lines
+   (name, then points and cards), as tall as a fingertip. Names give way before numbers do. */
+.game:is(.layout-tall, .layout-wide) .strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 0; min-width: 0; }
+.game:is(.layout-tall, .layout-wide) :is(.res-cards, .play-cards, .builds, .strip)::-webkit-scrollbar { display: none; }
 :root[data-theme] .pchip {
-  flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; min-height: 34px;
-  border-radius: 999px; border: 2px solid var(--ink); border-left: 6px solid var(--pc); background: var(--paper);
-  box-shadow: none; font: 600 13px/1 var(--body); transform: none;
+  container: pchip / inline-size;
+  min-width: 0; min-height: 44px; display: flex; flex-wrap: wrap; align-content: center; align-items: baseline; column-gap: 4px; row-gap: 3px;
+  padding: 4px 4px 4px 6px; overflow: hidden; border-radius: 12px; border: 2px solid var(--ink); border-left: 5px solid var(--pc); background: var(--paper);
+  box-shadow: none; font: 600 13px/1 var(--body); text-align: left; transform: none;
 }
 :root[data-theme] .pchip.turn { background: var(--paper-warm); box-shadow: 0 0 0 2px var(--accent); }
 .pchip.away { opacity: 0.55; }
 .pchip .chip { display: none; }
 .pchip-name.me { text-decoration: underline; text-underline-offset: 3px; }
 .pchip > :not(.pchip-name) { flex: none; }
-.game:is(.layout-tall, .layout-wide) .strip { container-type: inline-size; }
-/* Three or more players across a phone: shorter names and no "/10", so everyone fits without scrolling. */
-@container (max-width: 460px) {
-  :is(.pchip:first-child:nth-last-child(n + 3), .pchip:first-child:nth-last-child(n + 3) ~ .pchip) .pchip-vp small { display: none; }
-  :is(.pchip:first-child:nth-last-child(n + 3), .pchip:first-child:nth-last-child(n + 3) ~ .pchip) .pchip-name { max-width: 6ch; }
-  :is(.pchip:first-child:nth-last-child(n + 3), .pchip:first-child:nth-last-child(n + 3) ~ .pchip) { gap: 5px; padding-right: 8px; }
+.pchip .thinking { font-size: 14px; }
+@container pchip (max-width: 84px) {
+  .pchip-vp small { display: none; }
 }
-/* Names give way first, so three or four players fit across a phone. */
-.pchip-name { flex: 0 1 auto; min-width: 3ch; max-width: 9ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container pchip (max-width: 58px) {
+  .strip .pchip-star { display: none; }
+  .strip .pchip-cards { gap: 1px; }
+}
+.pchip-name { flex: 1 0 100%; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; }
 .pchip-vp { font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .pchip-vp small { font-size: inherit; }
 .pchip-vp b { font: var(--display-weight) 17px/1 var(--display); color: var(--ink); }
@@ -819,18 +827,23 @@ button.gcard { cursor: pointer; }
 
 .game:is(.layout-tall, .layout-wide) .float-left { width: auto; max-width: 62%; transform: scale(0.78); transform-origin: top left; gap: 6px; }
 .game:is(.layout-tall, .layout-wide) .zoom { right: 4px; bottom: 4px; gap: 4px; }
-.game:is(.layout-tall, .layout-wide) .zoom button { width: 34px; height: 34px; font-size: 18px; }
+.game:is(.layout-tall, .layout-wide) .zoom button { width: 40px; height: 40px; font-size: 19px; }
 .game:is(.layout-tall, .layout-wide) .offers { left: 0; right: 0; width: auto; max-height: 62%; padding: 0; }
 .game:is(.layout-tall, .layout-wide) .context { bottom: 6px; width: calc(100% - 12px); max-width: none; padding: 10px 12px; }
 
 .game:is(.layout-tall, .layout-wide) .dock { flex-direction: column; gap: 6px; min-height: 0; min-width: 0; }
 .game:is(.layout-tall, .layout-wide) .hand { padding: 7px; gap: 6px; overflow: visible; flex: none; }
 .game:is(.layout-tall, .layout-wide) :is(.res-cards, .play-cards) { overflow-x: auto; scrollbar-width: none; padding: 1px 1px 4px; }
-.game:is(.layout-tall, .layout-wide) .res-cards { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(34px, 56px); gap: 5px; }
-.game:is(.layout-tall, .layout-wide) .res-card { height: 60px; border-radius: 9px; padding: 2px; }
+/* Cards share the row (eight Knights & barbarians kinds included) instead of scrolling off the side. */
+.game:is(.layout-tall, .layout-wide) .res-cards { container: res / inline-size; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 56px); gap: 5px; }
+.game:is(.layout-tall, .layout-wide) .res-card { height: 60px; min-width: 0; border-radius: 9px; padding: 2px; }
 .game:is(.layout-tall, .layout-wide) .res-card .res-icon { width: 22px; height: 22px; }
 .game:is(.layout-tall, .layout-wide) .res-card b { font-size: 17px; margin: 0; }
-.game:is(.layout-tall, .layout-wide) .res-card small { font-size: 9.5px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.game:is(.layout-tall, .layout-wide) .res-card small { font-size: 11px; line-height: 1.1; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* Too narrow for names (seven or more kinds on a small screen): icon and count only, long press for the name. */
+@container res (max-width: 380px) {
+  .game:is(.layout-tall, .layout-wide) .res-cards:has(> :nth-child(7)) .res-card small { display: none; }
+}
 .game:is(.layout-tall, .layout-wide) .gcard { min-width: 128px; max-width: 160px; padding: 5px 8px 5px 5px; gap: 6px; }
 .game:is(.layout-tall, .layout-wide) .gcard .gcard-medal { width: 32px; height: 32px; }
 .game:is(.layout-tall, .layout-wide) .gcard .gcard-medal svg { width: 24px; height: 24px; }
@@ -841,29 +854,62 @@ button.gcard { cursor: pointer; }
 }
 .game:is(.layout-tall, .layout-wide) .actions > :is(.seg, .primary.big) { grid-column: 1 / -1; }
 .game:is(.layout-tall, .layout-wide) .actions > .primary.big { min-height: 48px; }
-.game:is(.layout-tall, .layout-wide) .actions { container-type: inline-size; }
-/* Every build button stays in view: they share the row instead of scrolling off behind Trade. */
-.game:is(.layout-tall, .layout-wide) .builds { grid-column: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; padding: 1px 0 2px; min-width: 0; }
-.game:is(.layout-tall, .layout-wide) .build { min-width: 0; padding: 4px 2px; gap: 2px; }
-/* Five or more kinds (ships, bridges, knights, walls) on a narrow dock: icons only; a long press shows name and cost. */
-@container (max-width: 420px) {
-  .builds:has(> :nth-child(5)) :is(.build-label, .cost) { display: none; }
-  .builds:has(> :nth-child(5)) .build { padding: 6px 2px; justify-content: center; }
-  .builds:has(> :nth-child(5)) .build svg { width: 32px; height: 32px; }
+.game:is(.layout-tall, .layout-wide) .actions { container: actions / inline-size; }
+/* Build buttons share the space beside Trade and End turn, are never narrower than a fingertip and
+   always show their cost (one icon per resource, with a count). Up to four kinds: one row of tall tiles
+   with the name. Five or more (ships, bridges, knights, walls), or a narrow dock: two rows of tiles, the
+   icon beside name and cost, the name only where the tile has room (a long press shows it anyway). */
+/* The inner box is only for phones; elsewhere the button lays out icon, name and cost itself. */
+.build-in { display: contents; }
+.game:is(.layout-tall, .layout-wide) .builds { grid-column: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; min-width: 0; }
+.game:is(.layout-tall, .layout-wide) .build { container: build / inline-size; min-width: 0; min-height: 44px; padding: 4px 3px; display: flex; align-items: center; justify-content: center; }
+.game:is(.layout-tall, .layout-wide) .build-in { min-width: 0; max-width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.game:is(.layout-tall, .layout-wide) .build-in > svg { width: 28px; height: 28px; flex: none; }
+.game:is(.layout-tall, .layout-wide) .build-label { font-size: 11px; line-height: 1.1; text-align: center; max-width: 100%; overflow-wrap: anywhere; }
+.game:is(.layout-tall, .layout-wide) .cost { max-width: 100%; flex-wrap: wrap; justify-content: center; gap: 2px 4px; min-height: 12px; }
+.game:is(.layout-tall, .layout-wide) .cost-item { align-items: center; gap: 1px; }
+.game:is(.layout-tall, .layout-wide) .cost-item > .res-icon:not(:first-child) { display: none; }
+.game:is(.layout-tall, .layout-wide) .cost-n { display: inline; font: 800 11px/1 var(--body); font-variant-numeric: tabular-nums; }
+.game:is(.layout-tall, .layout-wide) .cost .res-icon { width: 12px; height: 12px; }
+/* Two rows: icon beside name and cost. */
+.game:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) { grid-template-rows: repeat(2, minmax(44px, 1fr)); }
+.game:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .build-in { display: grid; grid-template-columns: auto minmax(0, auto); align-items: center; justify-items: start; gap: 2px 6px; }
+.game:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .build-in > svg { grid-row: span 2; width: 24px; height: 24px; }
+.game:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) :is(.build-label, .cost) { justify-content: flex-start; text-align: left; }
+@container actions (max-width: 340px) {
+  .game:is(.layout-tall, .layout-wide) .builds { grid-template-rows: repeat(2, minmax(44px, 1fr)); }
+  .game:is(.layout-tall, .layout-wide) .build-in { display: grid; grid-template-columns: auto minmax(0, auto); align-items: center; justify-items: start; gap: 2px 6px; }
+  .game:is(.layout-tall, .layout-wide) .build-in > svg { grid-row: span 2; width: 24px; height: 24px; }
+  .game:is(.layout-tall, .layout-wide) :is(.build-label, .cost) { justify-content: flex-start; text-align: left; }
 }
-@container (max-width: 360px) {
-  .builds :is(.build-label, .cost) { display: none; }
-  .builds .build { padding: 6px 2px; justify-content: center; }
-  .builds .build svg { width: 32px; height: 32px; }
+/* Two-row tiles show the name only where it fits; narrow ones put the cost under the icon.
+   (Container queries add no specificity: these repeat the selectors they override.) */
+@container build (max-width: 92px) {
+  .game:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .build-label { display: none; }
+  .game:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .cost { grid-row: span 2; }
 }
-.game:is(.layout-tall, .layout-wide) .build svg { width: 28px; height: 28px; }
-.game:is(.layout-tall, .layout-wide) .build-label { font-size: 11px; line-height: 1.05; text-align: center; }
-.game:is(.layout-tall, .layout-wide) .cost .res-icon { width: 11px; height: 11px; }
-/* End turn and Trade stack beside the build row instead of taking a row of their own. */
+@container build (max-width: 70px) {
+  .game:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .build-in { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .game:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .build-in > svg { width: 20px; height: 20px; }
+  .game:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .cost { justify-content: center; }
+}
+@container actions (max-width: 340px) {
+  @container build (max-width: 92px) {
+    .game:is(.layout-tall, .layout-wide) .build-label { display: none; }
+    .game:is(.layout-tall, .layout-wide) .cost { grid-row: span 2; }
+  }
+  @container build (max-width: 70px) {
+    .game:is(.layout-tall, .layout-wide) .build-in { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .game:is(.layout-tall, .layout-wide) .build-in > svg { width: 20px; height: 20px; }
+    .game:is(.layout-tall, .layout-wide) .cost { justify-content: center; }
+  }
+}
+/* End turn and Trade stack beside the builds. While a piece or card is being placed, Cancel takes
+   Trade's place, so the dock keeps its height and the board does not jump. */
 .game:is(.layout-tall, .layout-wide) .turn-buttons { grid-column: 2; flex-direction: column; flex-wrap: nowrap; justify-content: stretch; gap: 5px; min-width: 104px; }
-.game:is(.layout-tall, .layout-wide) .turn-buttons button { flex: 1 1 0; min-height: 34px; padding: 4px 10px; font-size: 14px; line-height: 1.1; }
+.game:is(.layout-tall, .layout-wide) .turn-buttons button { flex: 1 1 0; min-height: 44px; padding: 4px 10px; font-size: 14px; line-height: 1.1; }
+.game:is(.layout-tall, .layout-wide) .turn-buttons:has(> [data-act='cancel']) > :is([data-tut='trade'], [data-tut='boot']) { display: none; }
 .game:is(.layout-tall, .layout-wide) .actions:not(:has(.builds)) .turn-buttons { grid-column: 1 / -1; flex-direction: row; }
-.game:is(.layout-tall, .layout-wide) .actions:not(:has(.builds)) .turn-buttons button { min-height: 42px; }
 .game:is(.layout-tall, .layout-wide) .turn-buttons:empty { display: none; }
 
 .game:is(.layout-tall, .layout-wide) .coach { margin: 0; padding: 9px 12px; gap: 6px; min-height: 0; }
@@ -911,8 +957,7 @@ body:has(.layout-tall .coach) .modal { max-height: calc(100dvh - 30dvh - 18px); 
   .game.layout-tall .res-card { height: 54px; }
   .game.layout-tall .res-card small { display: none; }
   .game.layout-tall .build { padding: 3px 5px; }
-  .game.layout-tall .build svg { width: 24px; height: 24px; }
-  :root[data-theme] .game.layout-tall .pchip { min-height: 30px; padding: 3px 9px 3px 7px; }
+  .game.layout-tall .build-in > svg { width: 24px; height: 24px; }
 }
 
 /* Portrait tablets: room for hand and actions side by side, and bigger cards. */
@@ -925,21 +970,33 @@ body:has(.layout-tall .coach) .modal { max-height: calc(100dvh - 30dvh - 18px); 
   .game.layout-tall .res-card .res-icon { width: 28px; height: 28px; }
   .game.layout-tall .res-card b { font-size: 20px; }
   .game.layout-tall .res-card small { font-size: 11px; }
-  .game.layout-tall .build svg { width: 32px; height: 32px; }
+  .game.layout-tall .build-in > svg { width: 32px; height: 32px; }
   .game.layout-tall .status { font-size: 16px; }
-  :root[data-theme] .game.layout-tall .pchip { font-size: 15px; min-height: 40px; }
-  .game.layout-tall .pchip-name { max-width: 14ch; }
+  :root[data-theme] .game.layout-tall .pchip { font-size: 15px; }
   .game.layout-tall .float-left { transform: none; }
   .layout-tall .coach { max-height: 28dvh; }
 }
 
 /* ---------------------------------------------------------------- phones held sideways */
 
-.game.layout-wide { grid-template-columns: minmax(0, 1fr) var(--wide-side, clamp(280px, 42vw, 380px)); grid-template-rows: auto minmax(0, 1fr) auto; }
+.game.layout-wide { grid-template-columns: minmax(0, 1fr) var(--wide-side, clamp(300px, 44vw, 400px)); grid-template-rows: auto minmax(0, 1fr) auto; }
 .layout-wide .topbar { grid-area: 1 / 1; }
 .layout-wide .table { grid-area: 2 / 1 / 4 / 2; }
 .layout-wide .strip { grid-area: 1 / 2; }
 .layout-wide .coach { grid-area: 2 / 2; overflow-y: auto; max-height: none; }
+/* The latest log lines fill what the hand leaves free (newest at the bottom, older ones cut off at the
+   top); with room for less than two lines they stay away. */
+.recent-log-room { grid-area: 2 / 2; min-height: 0; container: rlog / size; }
+:root[data-theme] .recent-log {
+  width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column-reverse; justify-content: flex-start; gap: 3px;
+  overflow: hidden; padding: 6px 10px; border-radius: 14px; text-align: left; font: 500 13px/1.3 var(--body); color: var(--ink); transform: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px); mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+}
+.recent-log .entry { flex: none; padding-left: 7px; border-left: 3px solid var(--pc); }
+.recent-log .entry:first-child { font-weight: 700; }
+@container rlog (max-height: 46px) {
+  :root[data-theme] .recent-log { display: none; }
+}
 .layout-wide .dock { grid-area: 3 / 2; overflow-y: auto; max-height: calc(100dvh - 64px); }
 .layout-wide .drawer { grid-area: 2 / 1 / 4 / 2; }
 
@@ -958,7 +1015,7 @@ body:has(.layout-tall .coach) .modal { max-height: calc(100dvh - 30dvh - 18px); 
 .tray { height: var(--tray-h); min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .tray-tabs { flex: none; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 .tray-tabs::-webkit-scrollbar { display: none; }
-:root[data-theme] .tray-tabs button { flex: none; min-height: 32px; padding: 5px 12px; font-size: 13px; border-radius: 999px; box-shadow: none; background: var(--paper); }
+:root[data-theme] .tray-tabs button { flex: none; min-height: 40px; padding: 5px 14px; font-size: 14px; border-radius: 999px; box-shadow: none; background: var(--paper); }
 :root[data-theme] .tray-tabs button[aria-selected='true'] { background: var(--ink); color: var(--paper); }
 .tray-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
 .tray-body > .panel { flex: 1 0 auto; box-shadow: none; }
@@ -996,14 +1053,14 @@ body:has(.layout-tall .coach) .modal { max-height: calc(100dvh - 30dvh - 18px); 
 .layout-wide .dock { padding-top: 12px; }
 .dock.mini { gap: 0; }
 .hand-mini { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
-:root[data-theme] .hand-mini .fold-btn { position: static; width: 36px; height: 36px; flex: none; }
-.mini-res { flex: 1; min-width: 0; display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
-.mini-res::-webkit-scrollbar { display: none; }
+:root[data-theme] .hand-mini .fold-btn { position: static; width: 44px; height: 44px; flex: none; }
+/* Counts wrap to a second line rather than hide behind the turn button (a narrow side column held sideways). */
+.mini-res { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .mini-res span { flex: none; display: inline-flex; align-items: center; gap: 3px; font: 800 15px/1 var(--display); font-variant-numeric: tabular-nums; }
 .mini-res span.empty { opacity: 0.4; }
 .mini-act { flex: none; display: flex; gap: 6px; }
 .mini-act:empty { display: none; }
-.mini-act button { min-height: 40px; padding: 6px 14px; }
+.mini-act button { min-height: 44px; padding: 6px 14px; }
 
 /* ---------------------------------------------------------------- small screens outside the game */
 
@@ -1013,10 +1070,15 @@ body:has(.layout-tall .coach) .modal { max-height: calc(100dvh - 30dvh - 18px); 
   .modal.wide { width: 100%; }
   .modal h2 { font-size: 20px; }
   .modal-actions button { flex: 1 1 auto; min-height: 42px; }
-  .picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 6px; }
-  .pick-col { min-width: 0; padding: 6px 4px; }
+  .picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; }
+  .pick-col { min-width: 0; padding: 6px 3px; }
   .choices { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+  /* Resources to give or get: five in one row (eight Knights & barbarians kinds in two rows of four). */
+  .choices.row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .choices.row:has(> :nth-child(6)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .choice { padding: 10px 6px; }
+  .choice.small { min-width: 0; padding: 8px 2px; }
+  .choice.small span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   input, select { font-size: 16px; }
 }
 
@@ -1063,13 +1125,40 @@ body:has(.layout-tall .coach) .modal { max-height: calc(100dvh - 30dvh - 18px); 
   .lesson-num { width: 26px; height: 26px; font-size: 13px; }
 }
 
+/* Phones held sideways: the picture on the left, name and buttons on the right, on the first screen. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .home {
+    grid-template-columns: minmax(0, 0.9fr) minmax(300px, 420px); align-items: center; align-content: center; gap: 16px;
+    padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+  .home-art .islet { max-height: 62vh; margin: 0 auto; }
+  .home-card { padding: 16px 18px; gap: 10px; }
+  .home-card .wordmark { font-size: min(44px, 12cqi); }
+  .home-card .tagline { display: none; }
+  .corner { top: auto; bottom: max(10px, env(safe-area-inset-bottom)); left: max(10px, env(safe-area-inset-left)); right: auto; }
+}
+
 /* No double-tap zoom when tapping + or − quickly. */
 button { touch-action: manipulation; }
 
 @media (pointer: coarse) {
-  button, select { min-height: 38px; }
+  button, select { min-height: 44px; }
   button.mini, .stepper button, .swatch, .zoom button { min-height: 0; }
+  button.mini { min-height: 36px; }
   * { -webkit-tap-highlight-color: transparent; }
+  /* Small buttons get a fingertip-sized hit area (44 px or more) without looking any bigger. */
+  :is(.zoom button, button.mini:not(.fold-btn), .stepper button, .kick-btn) { position: relative; }
+  :is(.zoom button, button.mini:not(.fold-btn), .stepper button, .kick-btn)::after { content: ''; position: absolute; inset: -5px; }
+  .hand > .fold-btn::after { content: ''; position: absolute; inset: -12px -10px -10px; }
+  .sound-toggles button { min-width: 44px; }
+  .stepper { gap: 4px; }
+  .stepper button { width: 34px; height: 34px; font-size: 19px; }
+  :root[data-theme] .player-head .kick-btn { width: 34px; height: 34px; }
+  .swatch { width: 40px; height: 40px; }
+  .swatches { gap: 10px; }
+  /* A long press shows a tooltip: no text selection or callout menu on the way. */
+  .game { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .game :is(input, textarea) { -webkit-user-select: text; user-select: text; }
 }
 
 /* ---------------------------------------------------------------- rules on small screens */

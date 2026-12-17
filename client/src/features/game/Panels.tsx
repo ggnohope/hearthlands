@@ -374,6 +374,25 @@ export function LeaderChip({ g, room, you, onOpen }: { g: GameJ; room: RoomJ; yo
   );
 }
 
+/** Phones held sideways: the latest log lines, newest at the bottom, as many as the room holds; a tap opens the whole log. */
+export function RecentLog({ g, room, onOpen }: { g: GameJ; room: RoomJ; onOpen: () => void }) {
+  const recent = g.log.slice(-12).reverse();
+  return (
+    <div className="recent-log-room">
+      <button className="panel recent-log" onClick={onOpen} aria-label={t('ui.log')}>
+        {recent.map((e) => {
+          const seat = typeof e.player === 'number' ? room.seats[e.player] : undefined;
+          return (
+            <span key={e.id} className="entry" style={{ ['--pc' as string]: seat ? PLAYER_COLORS[seat.color] : 'transparent' }}>
+              {logText(e, room, !!g.ck)}
+            </span>
+          );
+        })}
+      </button>
+    </div>
+  );
+}
+
 export function LogChip({ g, room, onOpen }: { g: GameJ; room: RoomJ; onOpen: () => void }) {
   const e = g.log[g.log.length - 1];
   if (!e) return null;

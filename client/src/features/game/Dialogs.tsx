@@ -9,9 +9,30 @@ import GameCard from './GameCard';
 import { bagTotal, COMMODITIES, RESOURCES, TRACKS } from './rules';
 
 export function Modal({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  // Focus moves into the dialog (for screen readers and the keyboard) and back to where it was when it
+  // closes; Escape closes a dialog that can be closed. A dialog that must be answered ignores Escape.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && close.current) {
+        e.stopPropagation();
+        close.current();
+      }
+    };
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('keydown', key);
+      // Not back into a text field: on a phone that would pop the keyboard up again.
+      if (before?.isConnected && !before.matches('input, textarea, select')) before.focus({ preventScroll: true });
+    };
+  }, []);
   return (
     <div className="modal-back" onClick={onClose}>
-      <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div ref={box} tabIndex={-1} className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <h2>{title}</h2>
         {children}
       </div>
