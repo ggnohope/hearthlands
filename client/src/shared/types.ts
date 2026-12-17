@@ -14,6 +14,8 @@ export interface Settings {
   specialBuild: boolean;
   vpTarget: number;
   taskTimeout: number;
+  /** Seconds a trade offer stays open; 0 = no limit. */
+  offerTimeout?: number;
   /** Theme id the host picked for the table; empty means the default look. */
   theme?: string;
   target?: number;
@@ -107,7 +109,8 @@ export interface TurnJ {
   sbCurrent?: number;
 }
 
-export interface OfferJ { id: number; from: number; to: number; give: Bag; get: Bag; responses: Record<string, boolean>; replyTo: number; ok: boolean }
+/** expired: its time ran out with someone accepting; answers are closed, the offerer may still confirm. */
+export interface OfferJ { id: number; from: number; to: number; give: Bag; get: Bag; responses: Record<string, boolean>; replyTo: number; ok: boolean; expired?: boolean }
 
 export interface MeJ {
   seat: number;
@@ -209,6 +212,8 @@ export interface RoomJ {
   settings: Settings;
   started: boolean;
   timers?: Record<string, number>;
+  /** Milliseconds left on each open trade offer, by offer id (absent when offers have no limit). */
+  offerTimers?: Record<string, number>;
   preview?: [number, number, string][];
 }
 export interface ChatJ { id: number; seat: number; text: string }

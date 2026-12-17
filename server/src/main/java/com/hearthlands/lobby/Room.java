@@ -60,6 +60,8 @@ public final class Room implements Table {
     volatile long lastActive = System.currentTimeMillis();
     /** When each pending choice was first seen, for the choice timer. Not persisted. */
     private final Map<Game.Task, Long> taskSeen = new IdentityHashMap<>();
+    /** When each open trade offer was first seen, by offer id: its clock (see Settings.offerTimeout). */
+    private final Map<Integer, Long> offerSeen = new HashMap<>();
     private final Random autoRng = new Random();
     private String previewKey;
     private List<Object> preview;
@@ -126,9 +128,14 @@ public final class Room implements Table {
             case "color" -> byToken((String) e.get("token")).color = (String) e.get("color");
             case "rename" -> byToken((String) e.get("token")).name = (String) e.get("name");
             case "settings" -> settings = Settings.fromJson((Map<String, Object>) e.get("settings"));
-            case "start" -> game = new Game(settings, seats.size(), ((Number) e.get("seed")).longValue());
+            case "start" -> {
+                game = new Game(settings, seats.size(), ((Number) e.get("seed")).longValue());
+                offerSeen.clear();
+            }
+            case "expire" -> game.expireOffer(((Number) e.get("id")).intValue());
             case "restart" -> {
                 game = null;
+                offerSeen.clear();
                 // Players taken out of the last game are not part of the next one.
                 Seat h = seats.get(host);
                 seats.removeIf(s -> s.out);
@@ -292,10 +299,33 @@ public final class Room implements Table {
             autoAct(t.player, game.autoAction(t, autoRng));
             return;
         }
+        if (expireOffers(now)) return;
         if (game.pending.isEmpty() && seats.get(game.turnHolder()).out) {
             Map<String, Object> a = game.autoTurn(autoRng);
             if (a != null) autoAct(game.turnHolder(), a);
         }
+    }
+
+    /** An open offer's clock: from when the room first saw it. */
+    private long offerStart(Game.Offer o, long now) {
+        return offerSeen.computeIfAbsent(o.id, k -> now);
+    }
+
+    /** Closes the first trade offer whose time is up. Logged like any move, so a restart replays it. */
+    private boolean expireOffers(long now) {
+        offerSeen.keySet().removeIf(id -> game.offers.stream().noneMatch(o -> o.id == id && !o.expired));
+        if (game.s.offerTimeout <= 0) return false;
+        for (Game.Offer o : List.copyOf(game.offers)) {
+            if (o.expired || now - offerStart(o, now) < game.s.offerTimeout * 1000L) continue;
+            try {
+                commit(event("expire", "id", o.id));
+            } catch (RuntimeException e) {
+                log.warn("Offer expiry failed in room {}: {}", code, e.toString());
+            }
+            broadcast();
+            return true;
+        }
+        return false;
     }
 
     private void autoAct(int seat, Map<String, Object> a) {
@@ -348,6 +378,13 @@ public final class Room implements Table {
                 timers.put(String.valueOf(t.player), Math.max(0, game.s.taskTimeout - (now - seen) / 1000));
             }
             room.put("timers", timers);
+        }
+        if (game != null && game.s.offerTimeout > 0 && !game.offers.isEmpty()) {
+            long now = System.currentTimeMillis();
+            Map<String, Object> left = new LinkedHashMap<>();
+            for (Game.Offer o : game.offers)
+                if (!o.expired) left.put(String.valueOf(o.id), Math.max(0, game.s.offerTimeout * 1000L - (now - offerStart(o, now))));
+            room.put("offerTimers", left);
         }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("t", "state");

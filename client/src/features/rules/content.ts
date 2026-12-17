@@ -92,6 +92,7 @@ export const RULES: ModeRules[] = [
       { heading: x('Giao thương', 'Trading'), body: [
         x('Người đang tới lượt mời tất cả hoặc một người. Người khác không tự mở giao thương được, chỉ đồng ý, từ chối hoặc trả giá lời mời gửi cho mình.', 'The player whose turn it is offers to everyone or to one player. Others cannot open a trade; they accept, decline or counter an offer meant for them.'),
         x('Ngân hàng: 4 lá giống nhau lấy 1 lá; cảng 3:1 cho mọi loại; cảng 2:1 cho đúng loại in trên cảng. Cảng chỉ dùng được khi có làng hoặc thành phố trên nó.', 'Bank: 4 matching cards for 1; a 3:1 harbor for any type; a 2:1 harbor for its own type. You need a settlement or city on the harbor.'),
+        x('Hẹn giờ lời mời (chủ phòng chọn, mặc định 30 giây; luật riêng của game): hết giờ thì ai chưa trả lời coi như từ chối. Không ai đồng ý thì lời mời đóng; đã có người đồng ý thì người mời vẫn chốt được, nhưng không ai đổi ý hay trả giá thêm.', 'Offer timer (the host picks it, 30 seconds by default; a house rule): at zero, anyone who has not answered declines. With no yes the offer closes; if someone accepted, the offerer can still confirm, but nobody can change their answer or counter any more.'),
       ] },
       { heading: x('Danh hiệu và chiến thắng', 'Titles and winning'), body: [
         x('Đường dài nhất: tuyến liền nhau dài nhất từ 5 đoạn; công trình của đối thủ cắt đứt tuyến. Đạo quân lớn nhất: chơi từ 3 Hiệp sĩ.', 'Longest road: your longest continuous route of 5+ segments; an opponent’s building cuts it. Largest army: 3+ Knights played.'),

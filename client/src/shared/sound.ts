@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from 'react';
 
 export type Sfx = 'dice' | 'place' | 'road' | 'city' | 'upgrade' | 'collect' | 'trade' | 'robber' | 'steal' | 'card'
-  | 'barbarian' | 'turn' | 'victory' | 'error';
+  | 'barbarian' | 'turn' | 'victory' | 'error' | 'tick';
 export type Mood = 'off' | 'setup' | 'calm' | 'tension' | 'finale';
 
 // ---------------------------------------------------------------- preferences
@@ -312,6 +312,11 @@ const EFFECTS: Record<Sfx, (b: Bus, t: number) => void> = {
   },
   error(b, t) {
     tone(b, 180, t, 0.16, { type: 'triangle', gain: 0.3, to: 120 });
+  },
+  // A soft clock tick for the last seconds of a trade offer.
+  tick(b, t) {
+    tone(b, 1900, t, 0.035, { type: 'triangle', gain: 0.1, to: 1500 });
+    noise(b, t, 0.012, { filter: 'highpass', freq: 5000, gain: 0.06 });
   },
 };
 

@@ -51,11 +51,15 @@ public class Game {
         boolean flag(String k) { return Boolean.TRUE.equals(data.get(k)); }
     }
 
-    /** A trade proposal. to = -1 means everyone (only the active player may ask everyone). */
+    /**
+     * A trade proposal. to = -1 means everyone (only the active player may ask everyone). expired: its
+     * time ran out with someone having accepted; answers are closed, the offerer may still confirm.
+     */
     public static final class Offer {
         public final int id, from, to, replyTo;
         public final Bag give, get;
         public final Map<Integer, Boolean> responses = new LinkedHashMap<>();
+        public boolean expired;
 
         Offer(int id, int from, int to, Bag give, Bag get, int replyTo) {
             this.id = id;
@@ -920,6 +924,7 @@ public class Game {
         } else {
             Offer answered = replyTo == null ? null : offers.stream().filter(o -> o.id == replyTo).findFirst().orElse(null);
             need(answered != null && answered.from == current && (answered.to == -1 || answered.to == seat), "not_your_turn");
+            need(!answered.expired, "offer_expired");
             target = current;
             offers.removeIf(o -> o.from == seat);
         }
@@ -938,6 +943,7 @@ public class Game {
         need(phase.equals("main") && pending.isEmpty(), "not_now");
         Offer o = offerById(id);
         need(seat != o.from && (o.to == -1 || o.to == seat), "not_now");
+        need(!o.expired, "offer_expired");
         if (accept) need(players[seat].hand.has(o.get), "cant_afford");
         if (accept && o.to == seat) executeTrade(o, seat);
         else o.responses.put(seat, accept);
@@ -986,6 +992,22 @@ public class Game {
             for (Offer o : offers) if (o.replyTo >= 0 && thread.contains(o.replyTo) && thread.add(o.id)) grew = true;
         }
         offers.removeIf(o -> thread.contains(o.id));
+    }
+
+    /**
+     * The offer's time ran out (the room keeps the clock, see Settings.offerTimeout): everyone who could
+     * answer and did not counts as declining. With nobody accepting, the offer closes; otherwise it stays
+     * for the offerer to pick a partner, with answers closed.
+     */
+    public void expireOffer(int id) {
+        Offer o = offers.stream().filter(x -> x.id == id).findFirst().orElse(null);
+        if (o == null || o.expired) return;
+        o.expired = true;
+        for (int p = 0; p < n; p++) if (p != o.from && (o.to == -1 || o.to == p)) o.responses.putIfAbsent(p, false);
+        if (!o.responses.containsValue(true)) {
+            offers.remove(o);
+            log("offerExpired", "player", o.from, "to", o.to >= 0 ? o.to : null);
+        }
     }
 
     private void cancelOffer(int seat, int id) {

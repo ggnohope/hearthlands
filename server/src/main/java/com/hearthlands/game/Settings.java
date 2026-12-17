@@ -20,6 +20,8 @@ public class Settings {
     public int vpTarget = 0;
     /** Seconds a player has for a choice (discard, steal…) before the server picks; 0 = only when they are away. */
     public int taskTimeout = 90;
+    /** Seconds a trade offer stays open before unanswered players count as declining; 0 = no limit. */
+    public int offerTimeout = 30;
     /** Look of the table (a client theme id), chosen by the host for everyone; "" = the client's default. */
     public String theme = "";
 
@@ -57,6 +59,8 @@ public class Settings {
         s.vpTarget = t instanceof Number num ? Math.max(0, Math.min(30, num.intValue())) : 0;
         Object tt = m.get("taskTimeout");
         s.taskTimeout = tt instanceof Number num ? Math.max(0, Math.min(600, num.intValue())) : 90;
+        Object ot = m.get("offerTimeout");
+        s.offerTimeout = ot instanceof Number num ? Math.max(0, Math.min(600, num.intValue())) : 30;
         s.theme = cleanTheme(m.get("theme"));
         return s;
     }
@@ -81,6 +85,7 @@ public class Settings {
         m.put("specialBuild", specialBuild);
         m.put("vpTarget", vpTarget);
         m.put("taskTimeout", taskTimeout);
+        m.put("offerTimeout", offerTimeout);
         m.put("theme", theme);
         m.put("target", target());
         m.put("defaultTarget", defaultTarget());

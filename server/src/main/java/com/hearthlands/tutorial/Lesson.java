@@ -40,6 +40,7 @@ public final class Lesson {
         this.id = id;
         this.mode = mode;
         settings.taskTimeout = 0;
+        settings.offerTimeout = 0;
     }
 
     public Lesson title(String vi, String en) { title = Text.of(vi, en); return this; }

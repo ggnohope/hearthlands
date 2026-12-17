@@ -199,7 +199,7 @@ public final class GameView {
             Map<String, Object> resp = new LinkedHashMap<>();
             o.responses.forEach((k, v) -> resp.put(String.valueOf(k), v));
             out.add(obj("id", o.id, "from", o.from, "to", o.to, "give", o.give.toJson(), "get", o.get.toJson(),
-                    "responses", resp, "replyTo", o.replyTo, "ok", g.players[o.from].hand.has(o.give)));
+                    "responses", resp, "replyTo", o.replyTo, "ok", g.players[o.from].hand.has(o.give), "expired", o.expired));
         }
         return out;
     }

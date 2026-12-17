@@ -69,7 +69,7 @@ export function logText(e: LogJ, room: RoomJ, ck: boolean): string {
     else if (e.k === 'baCard') v.card = t(`ba.${e.card}`);
     else v.card = cardName(e.card, ck);
   }
-  let s = t(`log.${(e.k === 'offered' || e.k === 'offerDeclined') && 'to' in e ? `${e.k}To` : e.k}`, v);
+  let s = t(`log.${(e.k === 'offered' || e.k === 'offerDeclined' || e.k === 'offerExpired') && 'to' in e ? `${e.k}To` : e.k}`, v);
   if (e.k === 'rolled') {
     const d = e.dice as number[];
     s = t('log.rolled', { ...v, sum: d[0] + d[1] });

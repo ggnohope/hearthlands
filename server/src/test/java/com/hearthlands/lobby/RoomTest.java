@@ -94,6 +94,82 @@ class RoomTest {
         assertTrue(g.turnNo >= turnNo || g.winner >= 0, "the game moved on");
     }
 
+    /** Plays plain moves until the player whose turn it is has rolled and may trade. */
+    private Game toMainPhase() {
+        send(a, "t", "start");
+        Game g = room.game();
+        for (int guard = 0; guard < 500 && !(g.phase.equals("main") && g.pending.isEmpty()); guard++) {
+            Game.Task task = g.pending.stream().filter(t -> t.group == g.activeGroup()).findFirst().orElse(null);
+            int who = task != null ? task.player : g.turnHolder();
+            send(connOf(who), "t", "act", "a", task != null ? g.autoAction(task, rng) : g.autoTurn(rng));
+        }
+        assertEquals("main", g.phase);
+        return g;
+    }
+
+    /** A resource the seat holds, by name. */
+    private static String held(Game g, int seat) {
+        for (int r = 0; r < 5; r++) if (g.players[seat].hand.get(r) > 0) return com.hearthlands.game.Bag.NAMES[r];
+        return null;
+    }
+
+    @Test
+    void anUnansweredOfferClosesWhenItsTimeIsUp() {
+        Game g = toMainPhase();
+        int me = g.current;
+        String give = held(g, me);
+        assertNotNull(give, "the player has something to offer");
+        send(connOf(me), "t", "act", "a", Map.of("type", "offer", "give", Map.of(give, 1), "get", Map.of("ore", 1)));
+        assertEquals(1, g.offers.size());
+        Number left = (Number) ((Map<?, ?>) connOf(me).room().get("offerTimers")).values().iterator().next();
+        assertTrue(left.longValue() > 25_000 && left.longValue() <= 30_000, "everyone is sent the time left: " + left);
+
+        room.tick(System.currentTimeMillis() + 10_000);
+        assertEquals(1, g.offers.size(), "still open before its time");
+        room.tick(System.currentTimeMillis() + 31_000);
+        assertTrue(g.offers.isEmpty(), "closed once nobody answered in time");
+        assertTrue(g.log.stream().anyMatch(e -> "offerExpired".equals(e.get("k"))), "the log says it timed out");
+
+        Room again = Room.load("TEST1", store.rooms.get("TEST1"), store);
+        assertTrue(again.game().offers.isEmpty(), "a restart replays the timeout");
+    }
+
+    @Test
+    void afterTheTimeTheOffererMayStillTakeAYes() {
+        Game g = toMainPhase();
+        int me = g.current;
+        int yes = held(g, (me + 1) % 3) != null ? (me + 1) % 3 : (me + 2) % 3, quiet = 3 - me - yes;
+        String give = held(g, me), want = held(g, yes);
+        assertNotNull(give);
+        assertNotNull(want, "the partner has something to ask for");
+        send(connOf(me), "t", "act", "a", Map.of("type", "offer", "give", Map.of(give, 1), "get", Map.of(want, 1)));
+        int id = g.offers.get(0).id;
+        send(connOf(yes), "t", "act", "a", Map.of("type", "respond", "id", id, "accept", true));
+
+        room.tick(System.currentTimeMillis() + 31_000);
+        Game.Offer o = g.offers.get(0);
+        assertTrue(o.expired, "kept for the offerer, answers closed");
+        assertEquals(Boolean.FALSE, o.responses.get(quiet), "silence counts as no");
+        assertFalse(((Map<?, ?>) connOf(me).room().getOrDefault("offerTimers", Map.of())).containsKey(String.valueOf(id)), "its clock stops");
+        send(connOf(quiet), "t", "act", "a", Map.of("type", "respond", "id", id, "accept", true));
+        assertEquals("offer_expired", connOf(quiet).error());
+
+        send(connOf(me), "t", "act", "a", Map.of("type", "confirm", "id", id, "with", yes));
+        assertTrue(g.offers.isEmpty(), "the trade goes through");
+        assertTrue(g.log.stream().anyMatch(e -> "traded".equals(e.get("k"))));
+    }
+
+    @Test
+    void offersHaveNoClockWhenTheHostTurnsItOff() {
+        send(a, "t", "settings", "settings", Map.of("offerTimeout", 0));
+        Game g = toMainPhase();
+        int me = g.current;
+        send(connOf(me), "t", "act", "a", Map.of("type", "offer", "give", Map.of(held(g, me), 1), "get", Map.of("ore", 1)));
+        room.tick(System.currentTimeMillis() + 600_000);
+        assertEquals(1, g.offers.size());
+        assertNull(connOf(me).room().get("offerTimers"));
+    }
+
     @Test
     void aDroppedPlayerComesBackToTheirSeat() {
         send(a, "t", "start");

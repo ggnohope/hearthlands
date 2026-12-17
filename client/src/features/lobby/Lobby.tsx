@@ -181,6 +181,18 @@ export default function Lobby({ state }: { state: StateMsg }) {
             </div>
             <span className="hint">{s.taskTimeout === 0 ? t('lobby.timeoutOff') : t('lobby.timeoutHint')}</span>
           </div>
+          <h2>{t('lobby.offerTimeout')}</h2>
+          <div className="target-row">
+            <div className="seg" role="group" aria-label={t('lobby.offerTimeout')}>
+              {[0, 15, 30, 45, 60].map((n) => (
+                <button key={n} aria-pressed={(s.offerTimeout ?? 30) === n} disabled={!isHost} onClick={() => update({ offerTimeout: n })}
+                  data-tip={n ? t('lobby.seconds', { n }) : t('lobby.offerOff')}>
+                  {n ? t('lobby.secShort', { n }) : t('lobby.off')}
+                </button>
+              ))}
+            </div>
+            <span className="hint">{(s.offerTimeout ?? 30) === 0 ? t('lobby.offerOff') : t('lobby.offerHint')}</span>
+          </div>
           <h2>{t('lobby.target')}</h2>
           <div className="target-row">
             <div className="stepper">

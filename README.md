@@ -228,7 +228,11 @@ the host can change them.
 
 Trading: the player whose turn it is may offer to everyone or to one player; anyone else cannot open a
 trade, but may accept, decline or counter an open offer from the active player that is meant for them.
-Accepting an offer sent to you alone trades at once.
+Accepting an offer sent to you alone trades at once. Each offer has a clock (30 seconds by default; the
+host picks off, 15, 30, 45 or 60 seconds in the lobby): a bar drains on the offer card, turns red with a
+soft tick in the last 5 seconds for those who can still answer, and at zero everyone who has not answered
+counts as declining. With no yes the offer closes; if someone accepted, the offerer can still confirm, but
+answers and counters are closed. The room keeps the clock and logs the timeout, so a restart replays it.
 
 When a card or situation needs a player's choice (discarding, Spy, Wedding, a knight retreating, a city
 pillaged…), that player has a time limit (90 seconds by default, set in the lobby). When it runs out, or

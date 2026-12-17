@@ -6,7 +6,7 @@
 // the folded hand on phones), the robber/pirate choice (through the pirate lesson), a built bridge
 // (through the rivers lesson), dropped and dead sockets, a second tab, removing players and a table
 // that is gone, the private card effects (a stolen card, a bought card shown before it joins the
-// hand) and the volume sliders, and checks that nothing scrolls sideways and that the page logs no errors.
+// hand), the volume sliders and the trade offer timer, and checks that nothing scrolls sideways and that the page logs no errors.
 // Screenshots go to the output folder.
 //
 //   1. Start the server:      cd server && ./mvnw spring-boot:run
@@ -14,7 +14,7 @@
 //   3. Install Playwright once, without touching package.json:
 //        cd client && npm i --no-save playwright && npx playwright install chromium
 //   4. node scripts/ui-check.mjs [client=http://localhost:5173] [out=<tmp>/hearthlands-ui-check]
-//      ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx runs a subset; a failed step leaves a FAILED-*.png screenshot.
+//      ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx,offer runs a subset; a failed step leaves a FAILED-*.png screenshot.
 //
 // Needs Node 22+ (global WebSocket). Exits 1 if any check failed; every failure is listed at the end.
 
@@ -634,6 +634,79 @@ async function checkVolume(browser, view, lang) {
 const sockState = (page) => page.evaluate(() => window.__hl.ws?.readyState);
 
 /** Plays a bot's turn plainly: roll, let the short task timer settle any choices, end the turn. */
+// ---------------------------------------------------------------------------------- offer timer
+
+const heldBy = (state) => Object.entries(state.game.me.hand).find(([r, n]) => n > 0 && ['brick', 'lumber', 'wool', 'grain', 'ore'].includes(r))?.[0];
+
+async function checkOffer(browser) {
+  const SECS = 15;
+  const { page, bots } = await startGame(browser, { label: 'offer', lang: 'vi', players: 3, settings: { theme: 'flat', offerTimeout: SECS } });
+  console.log('\nTrade offer timer (desk, vi)');
+  check((await tabState(page)).room.settings.offerTimeout === SECS, `the host's choice is kept (${SECS}s)`);
+  const [yes, quiet] = bots;
+  // Play rounds until the tab, on its own turn, and the first bot both hold a resource.
+  const ready = async () => { const g = (await tabState(page)).game; return g.turn.current === (await tabState(page)).you && g.turn.phase === 'main' && !g.pending.length; };
+  for (let round = 0; round < 10 && !(heldBy(await tabState(page)) && heldBy(yes.state)); round++) {
+    await tabSend(page, { t: 'act', a: { type: 'endTurn' } });
+    for (const b of bots) await botTurn(page, b);
+    await tabSend(page, { t: 'act', a: { type: 'roll' } });
+    await until(ready, 'the tab rolled', 20000);
+  }
+  const give = heldBy(await tabState(page)), want = heldBy(yes.state);
+  if (!give || !want) {
+    check(false, `cards to trade (tab ${give}, ${yes.name} ${want})`);
+    return page.context().close();
+  }
+
+  // An offer to everyone: one player says yes, the other stays silent.
+  await tabSend(page, { t: 'act', a: { type: 'offer', give: { [give]: 1 }, get: { [want]: 1 } } });
+  const timer = page.locator('.offer .offer-timer');
+  await timer.waitFor().catch((e) => check(false, e.message));
+  const width = () => page.locator('.offer-timer-bar > i').first().evaluate((el) => el.getBoundingClientRect().width);
+  const w0 = await width();
+  await page.waitForTimeout(1200);
+  const w1 = await width();
+  check(w1 < w0, `the bar drains (${w0.toFixed(0)} -> ${w1.toFixed(0)} px)`);
+  const secs = Number((await timer.locator('b').innerText()).replace(/\D/g, ''));
+  check(secs > 0 && secs <= SECS, `the seconds count down (${secs}s)`);
+  const id = (await tabState(page)).game.offers[0].id;
+  await until(() => yes.state.game.offers.some((o) => o.id === id), `${yes.name} sees the offer`);
+  yes.send({ t: 'act', a: { type: 'respond', id, accept: true } });
+  check(!!(quiet.state.room.offerTimers ?? {})[id], 'every player is sent the time left');
+  await shot(page, 'offer-timer-desk');
+
+  await until(async () => (await page.locator('.offer.urgent').count()) > 0, 'the last seconds', (SECS + 2) * 1000).catch((e) => check(false, e.message));
+  check(await page.locator('.offer-timer.urgent').count() > 0, 'the last seconds turn red and the card pulses');
+  await shot(page, 'offer-urgent-desk');
+
+  await until(async () => (await tabState(page)).game.offers.some((o) => o.id === id && o.expired), 'the time to run out', 10000).catch((e) => check(false, e.message));
+  await page.waitForTimeout(300);
+  const after = (await tabState(page)).game.offers.find((o) => o.id === id);
+  check(after?.responses[String(quiet.state.you)] === false, 'silence counts as a no');
+  check(await page.locator('.offer .tag', { hasText: 'hết giờ' }).count() === 1, 'the card says it timed out');
+  check(await page.locator('.offer .offer-timer').count() === 0, 'its clock is gone');
+  const take = page.locator('.offer-resp button.primary', { hasText: yes.name });
+  check(await take.count() === 1, `the offerer can still trade with ${yes.name}`);
+  await shot(page, 'offer-expired-desk');
+  await take.click();
+  await until(async () => (await tabState(page)).game.log.some((e) => e.k === 'traded'), 'the trade').catch((e) => check(false, e.message));
+
+  // An offer nobody answers closes by itself.
+  const give2 = heldBy(await tabState(page));
+  await tabSend(page, { t: 'act', a: { type: 'offer', give: { [give2]: 1 }, get: { ore: 3 } } });
+  await page.locator('.offer .offer-timer').waitFor();
+  await page.setViewportSize(VIEWS.tall);
+  await page.waitForTimeout(500);
+  check(await page.locator('.offer .offer-timer').isVisible(), 'phone: the clock shows on the offer');
+  await shot(page, 'offer-timer-tall');
+  await noSideScroll(page, 'offer timer tall');
+  await until(async () => (await tabState(page)).game.offers.length === 0, 'the unanswered offer to close', (SECS + 4) * 1000).catch((e) => check(false, e.message));
+  check((await tabState(page)).game.log.some((e) => e.k === 'offerExpired'), 'the log says it timed out');
+  check(page.errors.length === 0, `no page errors (${page.errors.slice(0, 2).join(' | ')})`);
+  bots.forEach((b) => b.ws.close());
+  await page.context().close();
+}
+
 async function botTurn(page, bot) {
   const seat = bot.state.you;
   await until(async () => (await tabState(page)).game.turn.current === seat, `${bot.name}'s turn`);
@@ -762,7 +835,7 @@ async function checkConnection(browser) {
 
 // ---------------------------------------------------------------------------------- run
 
-// ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx runs a subset.
+// ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx,offer runs a subset.
 const only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null;
 const want = (name) => !only || only.has(name);
 const browser = await chromium.launch();
@@ -782,6 +855,7 @@ try {
   }
   if (want('bridge')) await checkBridge(browser, 'tall', 'vi');
   if (want('connection')) await checkConnection(browser);
+  if (want('offer')) await checkOffer(browser);
   if (want('fx')) {
     await checkFx(browser, 'desk', 'vi');
     await checkFx(browser, 'tall', 'en');

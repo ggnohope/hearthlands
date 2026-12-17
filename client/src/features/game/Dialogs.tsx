@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Bag, GameJ, Res, RoomJ, TaskJ } from '../../shared/types';
 import { t } from '../../shared/i18n';
 import { act, send } from '../../shared/net';
+import { play } from '../../shared/sound';
 import { Die } from './Panels';
 import { PLAYER_COLORS, RES_COLORS, ResIcon, TrackGlyph, TRACK_COLORS } from '../../theme/art';
 import GameCard from './GameCard';
@@ -278,6 +279,10 @@ export function TradeDialog({ g, room, you, init, onClose }: { g: GameJ; room: R
   const [to, setTo] = useState<number>(init?.to ?? -1);
   const rate = (r: Res) => me.rates[types.indexOf(r)];
   const others = g.players.filter((p) => p.seat !== you).map((p) => p.seat);
+  // A counter answers one open offer: once it closes or times out, there is nothing left to counter.
+  const answered = init?.replyTo ? g.offers.find((o) => o.id === init.replyTo) : undefined;
+  const gone = !!init?.replyTo && (!answered || !!answered.expired);
+  const answeredLeft = answered ? room.offerTimers?.[String(answered.id)] : undefined;
   return (
     <Modal title={init?.replyTo ? t('act.counter') : t('act.trade')} onClose={onClose} wide>
       {myTurn && (
@@ -329,12 +334,16 @@ export function TradeDialog({ g, room, you, init, onClose }: { g: GameJ; room: R
           ) : (
             <p className="hint">{t('dlg.youCanOnly', { p: room.seats[g.turn.current].name })}</p>
           )}
+          {gone && <p className="hint warn" role="alert">{t('dlg.offerGone')}</p>}
+          {!gone && answeredLeft !== undefined && (room.settings.offerTimeout ?? 0) > 0 && (
+            <OfferTimer left={answeredLeft} total={room.settings.offerTimeout!} live={false} />
+          )}
           <h4>{t('dlg.give')}</h4>
           <CardPicker types={types} value={offerGive} onChange={setOfferGive} max={(r) => me.hand[r] ?? 0} />
           <h4>{t('dlg.get')}</h4>
           <CardPicker types={types} value={offerGet} onChange={setOfferGet} max={() => 9} />
           <div className="modal-actions">
-            <button className="primary" disabled={!bagTotal(offerGive) || !bagTotal(offerGet)}
+            <button className="primary" disabled={!bagTotal(offerGive) || !bagTotal(offerGet) || gone}
               onClick={() => {
                 act({ type: 'offer', give: clean(offerGive), get: clean(offerGet), to: myTurn && to >= 0 ? to : undefined, replyTo: init?.replyTo });
                 onClose();
@@ -373,12 +382,15 @@ export function OffersPanel({ g, room, you, onCounter }: { g: GameJ; room: RoomJ
         const canRespond = !mine && (o.to === -1 || o.to === you);
         const myResp = o.responses[String(you)];
         const affordable = Object.entries(o.get).every(([r, n]) => (g.me?.hand[r as Res] ?? 0) >= (n ?? 0));
+        const left = room.offerTimers?.[String(o.id)];
+        const total = room.settings.offerTimeout ?? 0;
         return (
           <div key={o.id} className={`panel offer${canRespond || mine ? '' : ' muted'}`} style={{ ['--pc' as string]: PLAYER_COLORS[room.seats[o.from].color] }}>
             <p className="offer-title">
               {t('dlg.offerTo', { p: mine ? t('dlg.youSubject') : name(o.from), to: o.to === -1 ? t('dlg.everyone') : o.to === you ? t('lobby.you') : name(o.to) })}
               {o.replyTo >= 0 && <span className="tag">{t('dlg.counterTag')}</span>}
               {!o.ok && <span className="tag warn">{t('dlg.stale')}</span>}
+              {o.expired && <span className="tag">{t('dlg.expired')}</span>}
             </p>
             <div className="offer-body">
               <div><small>{mine ? t('dlg.give') : t('dlg.theyGive', { p: name(o.from) })}</small><BagView b={o.give} /></div>
@@ -401,16 +413,52 @@ export function OffersPanel({ g, room, you, onCounter }: { g: GameJ; room: RoomJ
             )}
             {canRespond && (
               <div className="offer-resp">
-                <button className="primary" disabled={!affordable || !o.ok || myResp === true} onClick={() => act({ type: 'respond', id: o.id, accept: true })}>
+                <button className="primary" disabled={!affordable || !o.ok || myResp === true || o.expired} onClick={() => act({ type: 'respond', id: o.id, accept: true })}>
                   {myResp === true ? t('dlg.accepted') : t('act.accept')}
                 </button>
-                <button disabled={myResp === false} onClick={() => act({ type: 'respond', id: o.id, accept: false })}>{t('act.decline')}</button>
-                <button onClick={() => onCounter({ give: o.get, get: o.give, to: o.from, replyTo: o.id })}>{t('act.counter')}</button>
+                <button disabled={myResp === false || o.expired} onClick={() => act({ type: 'respond', id: o.id, accept: false })}>{t('act.decline')}</button>
+                <button disabled={o.expired} onClick={() => onCounter({ give: o.get, get: o.give, to: o.from, replyTo: o.id })}>{t('act.counter')}</button>
               </div>
             )}
+            {left !== undefined && total > 0 && <OfferTimer left={left} total={total} live={canRespond && myResp === undefined} />}
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * An offer's clock: a bar that drains, with the seconds beside it; orange under 10 seconds, red under 5.
+ * In the last 5 seconds its card pulses and, for a player who can still answer, a soft tick plays each
+ * second. The time comes from the server with every update; between updates it counts down here.
+ */
+function OfferTimer({ left, total, live }: { left: number; total: number; live: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const deadline = useMemo(() => Date.now() + left, [left]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(id);
+  }, []);
+  const ms = Math.max(0, deadline - now);
+  const secs = Math.ceil(ms / 1000);
+  const urgent = secs > 0 && secs <= 5;
+  const lastSecs = useRef(secs);
+  useEffect(() => {
+    if (secs === lastSecs.current) return;
+    lastSecs.current = secs;
+    if (live && urgent) play('tick');
+  }, [secs, live, urgent]);
+  useEffect(() => {
+    const card = ref.current?.closest('.offer');
+    card?.classList.toggle('urgent', urgent);
+    return () => card?.classList.remove('urgent');
+  }, [urgent]);
+  return (
+    <div ref={ref} className={`offer-timer${urgent ? ' urgent' : secs <= 10 ? ' warn' : ''}`} role="timer" aria-label={t('dlg.timeLeft', { n: secs })}>
+      <span className="offer-timer-bar"><i style={{ width: `${Math.min(100, (ms / (total * 1000)) * 100)}%` }} /></span>
+      <b>{secs}s</b>
     </div>
   );
 }
