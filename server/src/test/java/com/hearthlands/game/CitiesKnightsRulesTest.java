@@ -36,6 +36,27 @@ class CitiesKnightsRulesTest {
         throw new AssertionError("no empty chain on the board");
     }
 
+    /** A land vertex whose three land edges and neighbours are all empty: {mid, a, c, d, mid-a, mid-c, mid-d}. */
+    private static int[] emptyStar(Game g) {
+        Board b = g.b;
+        for (Board.Vertex v : b.vertices) {
+            if (!b.vertexLand(v.id) || !empty(g, v.id) || v.edges.size() != 3) continue;
+            int[] out = new int[7];
+            out[0] = v.id;
+            int k = 0;
+            for (int e : v.edges) {
+                Board.Edge ed = b.edge(e);
+                int w = ed.other(v.id);
+                if (!onLand(b, ed) || !b.vertexLand(w) || !empty(g, w)) break;
+                out[1 + k] = w;
+                out[4 + k] = e;
+                k++;
+            }
+            if (k == 3) return out;
+        }
+        throw new AssertionError("no empty crossing on the board");
+    }
+
     private static boolean onLand(Board b, Board.Edge e) {
         return e.hexes.stream().anyMatch(b::land);
     }
@@ -149,5 +170,81 @@ class CitiesKnightsRulesTest {
         var players = (java.util.List<Map<String, Object>>) GameView.view(g, 1).get("players");
         assertEquals(9, players.get(0).get("handLimit"));
         assertEquals(7, players.get(1).get("handLimit"));
+    }
+
+    @Test
+    void aDisplacedKnightMustRetreatWhenItCan() {
+        // Rulebook: "The owner of the displaced knight must move this knight to any empty
+        // intersection that is connected, by roads, to the place from which it was displaced.
+        // The status of the displaced knight (active or inactive) does not change." Only with
+        // nowhere to go is it removed.
+        Stage st = ckGame();
+        Game g = st.g;
+        int[] s = emptyStar(g);
+        int mid = s[0], a = s[1], d = s[3];
+        st.road(0, s[4]);
+        st.road(1, s[6]);
+        st.turn(0, "main");
+        st.knight(0, a, 2, true);
+        st.knight(1, mid, 1, true);
+
+        g.act(0, Map.of("type", "knight", "op", "move", "vertex", a, "to", mid));
+        assertEquals(0, g.kOwner[mid]);
+        assertFalse(g.kActive[mid], "the displacing knight turns to its inactive side");
+        assertFalse(Game.canSkip("retreat"));
+        GameException e = assertThrows(GameException.class, () -> g.act(1, Map.of("type", "retreat")));
+        assertEquals("bad_spot", e.getMessage());
+
+        g.act(1, Map.of("type", "retreat", "vertex", d));
+        assertEquals(1, g.kOwner[d]);
+        assertEquals(1, g.kLevel[d]);
+        assertTrue(g.kActive[d], "a displaced knight keeps its status");
+    }
+
+    @Test
+    void aDesertedKnightKeepsItsStatusAndMayActAtOnce() {
+        // Rulebook (Deserter): "The knight you place has the same status (active or inactive) as
+        // the knight your opponent removed." FAQ: a deserted knight may act at once "provided
+        // that he was activated when he deserted to you".
+        Stage st = ckGame();
+        Game g = st.g;
+        int[] s = emptyStar(g);
+        int mid = s[0], a = s[1];
+        st.road(0, s[4]);
+        st.turn(0, "main");
+        st.knight(1, s[3], 2, true);
+        st.progressCard(0, "deserter");
+
+        g.act(0, Map.of("type", "progress", "card", "deserter", "player", 1));
+        g.act(1, Map.of("type", "removeKnight", "vertex", s[3]));
+        g.act(0, Map.of("type", "placeKnight", "vertex", a));
+        assertEquals(2, g.kLevel[a]);
+        assertTrue(g.kActive[a]);
+
+        g.act(0, Map.of("type", "knight", "op", "move", "vertex", a, "to", mid));
+        assertEquals(0, g.kOwner[mid]);
+    }
+
+    @Test
+    void aDeserterFallsBackToABasicKnightWhenNoneOfThatStrengthIsLeft() {
+        // Rulebook (Deserter): if the opponent removes a knight you have no piece for ("both of your
+        // 'strong' knights are already on the board"), "you may place a basic knight instead".
+        Stage st = ckGame();
+        Game g = st.g;
+        int[] s = emptyStar(g);
+        int mid = s[0], a = s[1];
+        st.road(0, s[4]);
+        st.turn(0, "main");
+        st.knight(0, s[2], 2, false);
+        st.knight(0, s[3], 2, false);
+        st.knight(1, mid, 2, false);
+        st.progressCard(0, "deserter");
+
+        g.act(0, Map.of("type", "progress", "card", "deserter", "player", 1));
+        g.act(1, Map.of("type", "removeKnight", "vertex", mid));
+        assertEquals(1, g.activeTask(0, "placeKnight").num("level"));
+        g.act(0, Map.of("type", "placeKnight", "vertex", a));
+        assertEquals(1, g.kLevel[a]);
+        assertFalse(g.kActive[a]);
     }
 }

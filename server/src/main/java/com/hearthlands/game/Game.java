@@ -1636,8 +1636,11 @@ public class Game {
         return out;
     }
 
-    /** Skipping is allowed where the rules make the move optional. */
-    public static boolean canSkip(String type) { return type.equals("placeKnight") || type.equals("retreat"); }
+    /**
+     * Skipping is allowed where the rules make the move optional: placing a deserted knight is. A
+     * displaced knight must retreat if it can (rulebook: "The owner ... must move this knight").
+     */
+    public static boolean canSkip(String type) { return type.equals("placeKnight"); }
 
     private void chooseSpot(int seat, String type, Integer v) {
         Task t = activeTask(seat, type);
@@ -1646,26 +1649,29 @@ public class Game {
         if (v == null) need(canSkip(type) || spots.isEmpty(), "bad_spot");
         else need(spots.contains(v), "bad_spot");
         pending.remove(t);
-        if (v == null && !canSkip(type)) return; // nothing left to choose from
+        if (v == null) { // skipped, or nothing left to choose from
+            if (type.equals("retreat")) log("knightLost", "player", seat);
+            return;
+        }
         switch (type) {
             case "removeKnight" -> {
                 int lvl = kLevel[v], by = t.num("by");
+                boolean active = kActive[v];
                 clearKnight(v);
                 log("knightLost", "player", seat);
                 updateLongest();
-                if (knightsAt(by, lvl) < 2) addTask("placeKnight", by, ++groupSeq, "level", lvl);
+                // Rulebook (Deserter): same strength, or a basic knight when none of that strength is
+                // left; it keeps the removed knight's status, so an active one may act at once.
+                int lvlPlaced = knightsAt(by, lvl) < 2 ? lvl : knightsAt(by, 1) < 2 ? 1 : 0;
+                if (lvlPlaced > 0) addTask("placeKnight", by, ++groupSeq, "level", lvlPlaced, "active", active);
             }
             case "placeKnight" -> {
-                if (v == null) return;
                 kOwner[v] = seat;
                 kLevel[v] = t.num("level");
+                kActive[v] = t.flag("active");
                 updateLongest();
             }
             case "retreat" -> {
-                if (v == null) {
-                    log("knightLost", "player", seat);
-                    return;
-                }
                 kOwner[v] = seat;
                 kLevel[v] = t.num("level");
                 kActive[v] = t.flag("active");
@@ -2099,18 +2105,28 @@ public class Game {
             int total = 0;
             for (int e : hex.e) if (pk[e] >= 0) { knights[pk[e]]++; total++; }
             if (total <= barbarians) continue;
-            // Prisoners: one each to the involved players, strongest first (ties by dice), the rest to the strongest.
             List<Integer> involved = new ArrayList<>();
             for (int p = 0; p < n; p++) if (knights[p] > 0) involved.add(p);
             Map<Integer, Integer> dice = new HashMap<>();
             for (int p : involved) dice.put(p, rng.nextInt(6));
-            involved.sort((x, y) -> knights[y] != knights[x] ? knights[y] - knights[x] : dice.get(y) - dice.get(x));
-            int left = barbarians;
-            for (int p : involved) {
-                if (left > 0) { players[p].prisoners++; left--; }
-                else addGold(players[p], 3);
+            if (barbarians < involved.size()) {
+                // Not one for everybody: the highest rolls take a prisoner each, the others get 3 gold.
+                List<Integer> order = byDice(involved, dice);
+                for (int i = 0; i < order.size(); i++) {
+                    if (i < barbarians) players[order.get(i)].prisoners++;
+                    else addGold(players[order.get(i)], 3);
+                }
+            } else {
+                // One each; any left over go to the most involved knights, a tie rolled off for 3 gold.
+                for (int p : involved) players[p].prisoners++;
+                int left = barbarians - involved.size();
+                if (left > 0) {
+                    int most = involved.stream().mapToInt(p -> knights[p]).max().orElse(0);
+                    List<Integer> top = byDice(involved.stream().filter(p -> knights[p] == most).toList(), dice);
+                    players[top.get(0)].prisoners += left;
+                    for (int i = 1; i < top.size(); i++) addGold(players[top.get(i)], 3);
+                }
             }
-            players[involved.get(0)].prisoners += left;
             barb[h] = 0;
             conquered[h] = false;
             log("barbariansDefeated", "number", hex.number, "count", barbarians);
@@ -2124,6 +2140,26 @@ public class Game {
             }
         }
         updateHarbormaster();
+    }
+
+    /** Players ordered by their die, highest first; players who tie roll again among themselves. */
+    private List<Integer> byDice(List<Integer> players, Map<Integer, Integer> dice) {
+        List<Integer> sorted = new ArrayList<>(players);
+        sorted.sort((x, y) -> dice.get(y) - dice.get(x));
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < sorted.size(); ) {
+            int j = i;
+            while (j < sorted.size() && dice.get(sorted.get(j)).equals(dice.get(sorted.get(i)))) j++;
+            List<Integer> tied = sorted.subList(i, j);
+            if (tied.size() == 1) out.add(tied.get(0));
+            else {
+                Map<Integer, Integer> again = new HashMap<>();
+                for (int p : tied) again.put(p, rng.nextInt(6));
+                out.addAll(byDice(tied, again));
+            }
+            i = j;
+        }
+        return out;
     }
 
     List<Integer> barbarianSources() {
