@@ -1,22 +1,22 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Res, StateMsg } from '../../shared/types';
+import type { Bag, Res, StateMsg } from '../../shared/types';
 import { t } from '../../shared/i18n';
 import { act, kickPlayer } from '../../shared/net';
 import Board, { type Ghost, type PickKind, type Targets } from './Board';
-import Dock, { type Mode } from './Dock';
+import Dock, { CostIcons, type Mode } from './Dock';
 import { usePanels } from './usePanels';
 import { useGameAudio } from './useGameAudio';
 import { FlyLayer, useRollFx } from './RollFx';
 import { CardReveal, useCardFx } from './CardFx';
 import { SoundToggles } from '../../shared/Prefs';
 import {
-  AlchemistDialog, Chooser, DiscardDialog, FishDialog, GameOver, GiveDialog, Modal, OffersPanel, PickDialog, playerOptions,
+  AlchemistDialog, Chooser, DiscardDialog, FishDialog, GameOver, GiveDialog, HandRow, Modal, OffersPanel, PickDialog, playerOptions,
   TakeDialog, TakeProgressDialog, CaravanBidDialog,
   ProgressDiscardDialog, ProgressPickDialog, resOptions, TradeDialog, TwoResDialog, type TradeInit,
 } from './Dialogs';
 import { BarbarianChip, BarbarianPanel, DicePanel, ImprovementsPanel, LeaderChip, LogChat, LogChip, PlayersPanel, PlayerStrip, RecentLog } from './Panels';
 import { useCoarsePointer, useLayout } from '../../shared/useLayout';
-import { activeTask, canAfford, COMMODITIES, COSTS, RESOURCES, TRACKS } from './rules';
+import { activeTask, bagText, canAfford, COMMODITIES, COSTS, RESOURCES, TRACKS } from './rules';
 import { PLAYER_COLORS } from '../../theme/art';
 import { RES } from '../../shared/types';
 import Coach from '../tutorial/Coach';
@@ -178,6 +178,20 @@ export default function GameScreen({ state }: { state: StateMsg }) {
   })();
 
   const knightSel = mode.k === 'knight' ? g.pieces.knights.find((k) => k.v === mode.v) : undefined;
+  /** Why the selected knight cannot be promoted (the server's rule, explained), or undefined when it can. */
+  const promoteWhy = (() => {
+    if (!knightSel || L.promote?.includes(knightSel.v)) return undefined;
+    if (knightSel.level >= 3) return t('knight.maxLevel');
+    if (knightSel.level === 2 && (g.players[you].impr?.[TRACKS.indexOf('politics')] ?? 0) < 3) return t('knight.needFortress');
+    if (g.pieces.knights.filter((k) => k.o === you && k.level === knightSel.level + 1).length >= 2) return t('knight.levelFull', { n: knightSel.level + 1 });
+    return t('knight.promotedNow');
+  })();
+  /** A cost tooltip: the price, then what is missing from the hand (or why it cannot be done at all). */
+  const costTip = (cost: Bag, why?: string) => {
+    const missing = Object.fromEntries(Object.entries(cost).map(([r, n]) => [r, Math.max(0, (n ?? 0) - (me.hand[r as Res] ?? 0))]).filter(([, n]) => n));
+    return [t('tip.cost', { list: bagText(cost) }), why ?? (Object.keys(missing).length ? t('tip.missing', { list: bagText(missing) }) : '')]
+      .filter(Boolean).join('\n');
+  };
   /** What a click on the current targets would leave on the board, for the hover preview. */
   const ghost = ((): Ghost | undefined => {
     if (g.winner >= 0) return undefined;
@@ -582,10 +596,16 @@ export default function GameScreen({ state }: { state: StateMsg }) {
             <p><b>{t('dlg.knight', { l: knightSel.level })}</b></p>
             <div className="context-actions">
               {L.activate?.includes(mode.v) && (
-                <button disabled={!canAfford(me.hand, COSTS.activate)} onClick={() => { act({ type: 'knight', op: 'activate', vertex: mode.v }); idle(); }}>{t('act.activate')}</button>
+                <button className="cost-btn" disabled={!canAfford(me.hand, COSTS.activate)} data-tip={costTip(COSTS.activate)}
+                  onClick={() => { act({ type: 'knight', op: 'activate', vertex: mode.v }); idle(); }}>
+                  {t('act.activate')} <CostIcons cost={COSTS.activate} />
+                </button>
               )}
-              {L.promote?.includes(mode.v) && (
-                <button disabled={!canAfford(me.hand, COSTS.promote)} onClick={() => { act({ type: 'knight', op: 'promote', vertex: mode.v }); idle(); }}>{t('act.promote')}</button>
+              {canBuild && knightSel.o === you && (
+                <button className="cost-btn" disabled={!!promoteWhy || !canAfford(me.hand, COSTS.promote)} data-tip={costTip(COSTS.promote, promoteWhy)}
+                  onClick={() => { act({ type: 'knight', op: 'promote', vertex: mode.v }); idle(); }}>
+                  {t('act.promote')} <CostIcons cost={COSTS.promote} />
+                </button>
               )}
               {(() => {
                 const m = L.knightMoves?.[String(mode.v)];
@@ -596,6 +616,7 @@ export default function GameScreen({ state }: { state: StateMsg }) {
               )}
               <button onClick={idle}>{t('act.cancel')}</button>
             </div>
+            {canBuild && promoteWhy && <p className="context-why">{promoteWhy}</p>}
           </div>
         )}
         {task && L.taskSkip && (
@@ -697,7 +718,7 @@ export default function GameScreen({ state }: { state: StateMsg }) {
           onPick={(id) => act({ type: 'steal', victim: id })} />
       )}
       {dialog?.k === 'goldBuy' && (
-        <Chooser title={t('act.goldBuy')} hint={t('ui.goldBuysLeft', { n: 2 - turn.goldBuys })} options={resOptions(RESOURCES)}
+        <Chooser title={t('act.goldBuy')} hint={t('ui.goldBuysLeft', { n: 2 - turn.goldBuys })} top={<HandRow g={g} />} options={resOptions(RESOURCES)}
           onClose={() => setDialog(null)}
           onPick={(id) => { act({ type: 'goldBuy', res: RESOURCES.indexOf(id as Res) }); setDialog(null); }} />
       )}
@@ -726,11 +747,11 @@ export default function GameScreen({ state }: { state: StateMsg }) {
           onPick={(id) => { act({ type: 'robber', hex: dialog.hex, victim: id }); setDialog(null); }} />
       )}
       {dialog?.k === 'two' && (
-        <TwoResDialog onClose={() => setDialog(null)} onDone={(res) => { act({ type: 'playDev', card: dialog.card, res }); setDialog(null); }} />
+        <TwoResDialog g={g} onClose={() => setDialog(null)} onDone={(res) => { act({ type: 'playDev', card: dialog.card, res }); setDialog(null); }} />
       )}
       {dialog?.k === 'res' && (
         <Chooser title={t(dialog.src === 'dev' ? `dev.${dialog.card}` : `prog.${dialog.card}`)} hint={t('dlg.chooseRes')}
-          options={resOptions(dialog.types)} onClose={() => setDialog(null)}
+          top={<HandRow g={g} />} options={resOptions(dialog.types)} onClose={() => setDialog(null)}
           onPick={(id) => {
             const res = RES.indexOf(id as Res);
             act(dialog.src === 'dev' ? { type: 'playDev', card: dialog.card, res } : { type: 'progress', card: dialog.card, res });

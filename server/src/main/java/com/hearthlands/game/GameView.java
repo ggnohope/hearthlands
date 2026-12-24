@@ -109,6 +109,7 @@ public final class GameView {
                     "seat", p.seat,
                     "vp", g.publicVP(p.seat),
                     "cards", p.hand.total(),
+                    "handLimit", g.handLimit(p.seat),
                     "dev", p.dev.size() + p.devNew.size(),
                     "knights", p.knightsPlayed,
                     "roadLen", g.roadLen[p.seat],
@@ -268,6 +269,15 @@ public final class GameView {
                 m.put("activate", filter(b.vertices.size(), v -> g.kOwner[v] == seat && !g.kActive[v]));
                 m.put("promote", filter(b.vertices.size(), v -> g.canPromote(seat, v)));
             }
+        }
+        if (g.ck && !g.players[seat].progress.isEmpty()) {
+            // Cards that would do nothing now, with the reason, so the client can grey them out.
+            Map<String, Object> blocked = new LinkedHashMap<>();
+            for (String c : new LinkedHashSet<>(g.players[seat].progress)) {
+                String why = g.progressBlock(seat, c);
+                if (why != null) blocked.put(c, why);
+            }
+            m.put("progressBlocked", blocked);
         }
         if (g.mainTurn(seat) && g.ba) {
             Map<String, Object> moves = new LinkedHashMap<>();

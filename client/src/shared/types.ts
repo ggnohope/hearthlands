@@ -42,6 +42,8 @@ export interface PlayerJ {
   seat: number;
   vp: number;
   cards: number;
+  /** Cards this player may hold on a 7 without discarding half (7, plus 2 per city wall). */
+  handLimit?: number;
   dev: number;
   knights: number;
   roadLen: number;
@@ -160,6 +162,8 @@ export interface LegalJ {
   stealTargets?: number[];
   bridges?: number[];
   pathKnightMoves?: Record<string, Record<string, number>>;
+  /** Progress cards in hand that would do nothing now, with the reason (an error code). */
+  progressBlocked?: Record<string, string>;
 }
 
 export interface CkJ {

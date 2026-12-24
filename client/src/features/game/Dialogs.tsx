@@ -72,6 +72,40 @@ export function CardPicker({ types, value, onChange, max, total }: {
 
 const clean = (b: Bag) => Object.fromEntries(Object.entries(b).filter(([, n]) => n));
 
+/**
+ * Your own cards, inside a dialog. On phones a dialog covers the hand, so any dialog about cards
+ * shows them here; `delta` marks what the choice in progress would add (+) or take away (−).
+ */
+export function HandRow({ g, delta = {} }: { g: GameJ; delta?: Bag }) {
+  const hand = g.me?.hand ?? {};
+  const types = g.ck ? [...RESOURCES, ...COMMODITIES] : RESOURCES;
+  return (
+    <div className="hand-row" role="group" aria-label={t('ui.hand')}>
+      <small className="hand-row-label">{t('ui.hand')}</small>
+      <div className="hand-row-cards">
+        {types.map((r) => {
+          const n = hand[r] ?? 0, d = delta[r] ?? 0;
+          return (
+            <span key={r} className={`hand-row-item${n || d ? '' : ' empty'}${d ? ' changed' : ''}`} style={{ background: RES_COLORS[r] }}
+              data-tip={t(`res.${r}`)} aria-label={`${t(`res.${r}`)}: ${n}${d ? ` → ${n + d}` : ''}`}>
+              <ResIcon r={r} size={18} />
+              <b>{n}</b>
+              {d !== 0 && <em className={d > 0 ? 'up' : 'down'}>{d > 0 ? `+${d}` : `−${-d}`}</em>}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const neg = (b: Bag): Bag => Object.fromEntries(Object.entries(b).map(([r, n]) => [r, -(n ?? 0)]));
+const sumBags = (a: Bag, b: Bag): Bag => {
+  const out: Bag = { ...a };
+  for (const [r, n] of Object.entries(b)) out[r as Res] = (out[r as Res] ?? 0) + (n ?? 0);
+  return out;
+};
+
 export function DiscardDialog({ g, count }: { g: GameJ; count: number }) {
   const hand = g.me!.hand;
   const [sel, setSel] = useState<Bag>({});
@@ -79,6 +113,7 @@ export function DiscardDialog({ g, count }: { g: GameJ; count: number }) {
   return (
     <Modal title={t('dlg.discard', { n: count })}>
       <p>{t('dlg.discardHint', { n: count })}</p>
+      <HandRow g={g} delta={neg(sel)} />
       <CardPicker types={types} value={sel} onChange={setSel} max={(r) => hand[r] ?? 0} total={count} />
       <div className="modal-actions">
         <button className="primary" disabled={bagTotal(sel) !== count} onClick={() => act({ type: 'discard', cards: clean(sel) })}>
@@ -96,6 +131,7 @@ export function PickDialog({ g, count, reason }: { g: GameJ; count: number; reas
   return (
     <Modal title={t('dlg.pick', { n: want })}>
       {reason && <p>{t(`dlg.pick.${reason}`)}</p>}
+      <HandRow g={g} delta={sel} />
       <CardPicker types={RESOURCES} value={sel} onChange={setSel} max={(r) => g.bank[r] ?? 0} total={want} />
       <div className="modal-actions">
         <button className="primary" disabled={bagTotal(sel) !== want} onClick={() => act({ type: 'pick', cards: clean(sel) })}>
@@ -108,16 +144,19 @@ export function PickDialog({ g, count, reason }: { g: GameJ; count: number; reas
 
 export interface ChoiceOption { id: number | string; label: string; icon?: ReactNode; color?: string; disabled?: boolean; hint?: string }
 
-export function Chooser({ title, hint, options, onPick, onClose }: {
+export function Chooser({ title, hint, options, onPick, onClose, top }: {
   title: string;
   hint?: string;
   options: ChoiceOption[];
   onPick: (id: number | string) => void;
   onClose?: () => void;
+  /** Shown above the choices, e.g. your own cards (HandRow) when choosing a resource. */
+  top?: ReactNode;
 }) {
   return (
     <Modal title={title} onClose={onClose}>
       {hint && <p>{hint}</p>}
+      {top}
       <div className="choices">
         {options.map((o) => (
           <button key={o.id} className="choice" disabled={o.disabled} onClick={() => onPick(o.id)} style={o.color ? { ['--cc' as string]: o.color } : undefined}>
@@ -182,6 +221,7 @@ export function GiveDialog({ g, room, task }: { g: GameJ; room: RoomJ; task: Tas
   const to = room.seats[task.to ?? 0]?.name;
   return (
     <Modal title={task.commodities ? t('dlg.giveCom', { p: to }) : t('dlg.giveTo', { n: count, p: to })}>
+      <HandRow g={g} delta={neg(sel)} />
       <CardPicker types={pool.filter((r) => hand[r])} value={sel} onChange={setSel} max={(r) => hand[r] ?? 0} total={count} />
       <div className="modal-actions">
         <button className="primary" disabled={bagTotal(sel) !== count} onClick={() => act({ type: 'give', cards: clean(sel) })}>
@@ -201,6 +241,7 @@ export function TakeDialog({ g, room, task }: { g: GameJ; room: RoomJ; task: Tas
   return (
     <Modal title={t('dlg.take', { n: count, p: from })}>
       <p>{t('dlg.takeHint', { p: from })}</p>
+      <HandRow g={g} delta={sel} />
       <CardPicker types={types} value={sel} onChange={setSel} max={(r) => hand[r] ?? 0} total={count} />
       <div className="modal-actions">
         <button className="primary" disabled={bagTotal(sel) !== count} onClick={() => act({ type: 'take', cards: clean(sel) })}>
@@ -232,6 +273,7 @@ export function CaravanBidDialog({ g, room }: { g: GameJ; room: RoomJ }) {
           {t('dlg.bidsSoFar')}: {Object.entries(bids).map(([seat, v]) => `${room.seats[Number(seat)].name} ${v}`).join(', ')}
         </p>
       )}
+      <HandRow g={g} delta={neg(sel)} />
       <CardPicker types={['wool', 'grain']} value={sel} onChange={setSel} max={(r) => hand[r] ?? 0} />
       <div className="modal-actions">
         <button className="primary" onClick={() => act({ type: 'caravanBid', cards: clean(sel) })}>
@@ -242,10 +284,11 @@ export function CaravanBidDialog({ g, room }: { g: GameJ; room: RoomJ }) {
   );
 }
 
-export function TwoResDialog({ onDone, onClose }: { onDone: (res: number[]) => void; onClose: () => void }) {
+export function TwoResDialog({ g, onDone, onClose }: { g: GameJ; onDone: (res: number[]) => void; onClose: () => void }) {
   const [sel, setSel] = useState<Bag>({});
   return (
     <Modal title={t('dlg.chooseTwo')} onClose={onClose}>
+      <HandRow g={g} delta={sel} />
       <CardPicker types={RESOURCES} value={sel} onChange={setSel} max={() => 2} total={2} />
       <div className="modal-actions">
         <button onClick={onClose}>{t('act.cancel')}</button>
@@ -312,6 +355,7 @@ export function TradeDialog({ g, room, you, init, onClose }: { g: GameJ; room: R
           <button role="tab" aria-selected={tab === 'players'} onClick={() => setTab('players')}>{t('dlg.players')}</button>
         </div>
       )}
+      <HandRow g={g} delta={tab === 'bank' ? (give ? { [give]: -rate(give) } : {}) : sumBags(neg(offerGive), offerGet)} />
       {tab === 'bank' ? (
         <div className="bank-trade">
           <h4>{t('dlg.give')}</h4>
@@ -492,7 +536,7 @@ export function FishDialog({ g, room, onClose, onRoad }: { g: GameJ; room: RoomJ
   if (cost === 3)
     return <Chooser title={t('fish.3')} options={playerOptions(room, others)} onPick={(id) => { act({ type: 'fish', cost: 3, player: id }); onClose(); }} onClose={onClose} />;
   if (cost === 4)
-    return <Chooser title={t('fish.4')} options={resOptions(RESOURCES)} onPick={(id) => { act({ type: 'fish', cost: 4, res: RESOURCES.indexOf(id as Res) }); onClose(); }} onClose={onClose} />;
+    return <Chooser title={t('fish.4')} top={<HandRow g={g} />} options={resOptions(RESOURCES)} onPick={(id) => { act({ type: 'fish', cost: 4, res: RESOURCES.indexOf(id as Res) }); onClose(); }} onClose={onClose} />;
   if (cost === 7 && g.ck)
     return (
       <Chooser title={t('fish.7')} options={TRACKS.map((tr, i) => ({ id: i, label: t(`track.${tr}`), color: TRACK_COLORS[i] }))}

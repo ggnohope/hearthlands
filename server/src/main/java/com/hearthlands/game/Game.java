@@ -399,9 +399,8 @@ public class Game {
     private void seven() {
         int g = ++groupSeq;
         for (Player p : players) {
-            int limit = 7 + (ck ? 2 * walls(p.seat) : 0);
             int total = p.hand.total();
-            if (total > limit) addTask("discard", p.seat, g, "count", total / 2);
+            if (total > handLimit(p.seat)) addTask("discard", p.seat, g, "count", total / 2);
         }
         if (ba) {
             if (players.length > 1) addTask("steal", current, ++groupSeq);
@@ -1353,6 +1352,8 @@ public class Game {
             return;
         }
         need(mainTurn(seat), "not_now");
+        String why = progressBlock(seat, card);
+        need(why == null, why);
         int my = publicVP(seat);
         switch (card) {
             case "inventor" -> {
@@ -1490,6 +1491,66 @@ public class Game {
         returnProgress(p, card);
         log("playedProgress", "player", seat, "card", card);
         if (p.progress.size() > 4) addTask("progressDiscard", seat, ++groupSeq);
+    }
+
+    /**
+     * Why a progress card would do nothing if played now (an error code the client shows), or null when
+     * it can be played. It looks only at what every player can see (hand sizes, never their contents),
+     * so the answer gives nothing away. The turn and phase are checked separately.
+     */
+    public String progressBlock(int seat, String card) {
+        Player p = players[seat];
+        int my = publicVP(seat);
+        return switch (card) {
+            case "inventor" -> anyIndex(b.hexes.size(), this::inventorOk, 2) ? null : "no_spot";
+            case "crane" -> count(seat, CITY) == 0 ? "need_city"
+                    : Arrays.stream(p.impr).allMatch(l -> l >= 5) ? "max_level" : null;
+            case "engineer" -> walls(seat) >= MAX_WALLS ? "no_pieces"
+                    : anyIndex(vOwner.length, v -> vOwner[v] == seat && vType[v] == CITY && !vWall[v], 1) ? null : "no_wall_spot";
+            case "irrigation" -> harvestBlock(seat, "fields", Bag.GRAIN);
+            case "mining" -> harvestBlock(seat, "mountains", Bag.ORE);
+            case "medicine" -> count(seat, SETTLEMENT) == 0 ? "no_settlement"
+                    : count(seat, CITY) >= MAX_CITIES ? "no_pieces"
+                    : !p.hand.has(Bag.MEDICINE) ? "cant_afford" : null;
+            case "roadBuilding" -> {
+                boolean road = edgeCount(seat, ROAD) < MAX_ROADS && anyIndex(eOwner.length, e -> roadOk(seat, e), 1);
+                boolean ship = sea && edgeCount(seat, SHIP) < MAX_SHIPS && anyIndex(eOwner.length, e -> shipOk(seat, e), 1);
+                yield road || ship ? null : "no_road_spot";
+            }
+            case "smith" -> anyIndex(kOwner.length, v -> canPromote(seat, v), 1) ? null : "no_promote";
+            case "commercialHarbor" -> p.hand.resources() == 0 ? "no_resources" : null;
+            case "masterMerchant", "wedding" -> others(seat).stream()
+                    .anyMatch(o -> publicVP(o.seat) > my && o.hand.total() > 0) ? null : "no_richer";
+            case "saboteur" -> others(seat).stream()
+                    .anyMatch(o -> publicVP(o.seat) >= my && o.hand.total() >= 2) ? null : "no_saboteur";
+            case "merchant" -> anyIndex(b.hexes.size(), h -> merchantOk(seat, h), 1) ? null : "no_spot";
+            case "bishop" -> barbarianAttacks == 0 ? "robber_asleep" : null;
+            case "deserter" -> others(seat).stream().anyMatch(o -> knightsOf(o.seat) > 0) ? null : "no_enemy_knight";
+            case "diplomat" -> anyIndex(eOwner.length, this::openRoad, 1) ? null : "no_open_road";
+            case "intrigue" -> anyIndex(kOwner.length, v -> kOwner[v] >= 0 && kOwner[v] != seat && touchesOwnRoad(seat, v), 1)
+                    ? null : "no_intrigue";
+            case "spy" -> others(seat).stream().anyMatch(o -> !o.progress.isEmpty()) ? null : "no_progress";
+            case "warlord" -> anyIndex(kOwner.length, v -> kOwner[v] == seat && !kActive[v], 1) ? null : "no_inactive";
+            default -> null;
+        };
+    }
+
+    /** Irrigation and Mining: nothing to take without a building on that terrain, or with the bank out of it. */
+    private String harvestBlock(int seat, String terrain, int res) {
+        boolean next = false;
+        for (Board.Hex h : b.hexes) {
+            if (!h.terrain.equals(terrain)) continue;
+            for (int v : h.v) next |= vOwner[v] == seat;
+        }
+        if (!next) return "no_" + terrain;
+        return bank.get(res) == 0 ? "bank_empty" : null;
+    }
+
+    /** Whether at least `atLeast` indices below size pass the test. */
+    private static boolean anyIndex(int size, java.util.function.IntPredicate f, int atLeast) {
+        int found = 0;
+        for (int i = 0; i < size && found < atLeast; i++) if (f.test(i)) found++;
+        return found >= atLeast;
     }
 
     private void harvest(int seat, String terrain, int res) {
@@ -2415,6 +2476,9 @@ public class Game {
         for (int e = 0; e < eOwner.length; e++) if (eOwner[e] == p && eType[e] == type) c++;
         return c;
     }
+
+    /** Cards a player may hold when a 7 is rolled without discarding half: 7, plus 2 per city wall. */
+    int handLimit(int p) { return 7 + (ck ? 2 * walls(p) : 0); }
 
     int walls(int p) {
         int c = 0;

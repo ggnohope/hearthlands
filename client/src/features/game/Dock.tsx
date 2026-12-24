@@ -63,7 +63,12 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
   const devPlayable = (c: string) =>
     c !== 'vp' && myTurn && noTasks && !turn.devPlayed && (turn.phase === 'main' || (turn.phase === 'roll' && c === 'knight'));
   const progressPlayable = (c: string) =>
-    myTurn && noTasks && (c === 'alchemist' ? turn.phase === 'roll' : turn.phase === 'main');
+    myTurn && noTasks && (c === 'alchemist' ? turn.phase === 'roll' : turn.phase === 'main') && !L.progressBlocked?.[c];
+  /** Why a progress card would do nothing, shown only when it could otherwise be played now. */
+  const progressWhy = (c: string) => {
+    const why = L.progressBlocked?.[c];
+    return why && myTurn && noTasks && turn.phase === 'main' ? t(`err.${why}`) : undefined;
+  };
 
   const bagText = (bag: Partial<Record<string, number>>) =>
     Object.entries(bag).filter(([, n]) => n).map(([r, n]) => `${n} ${t(`res.${r}`)}`).join(', ');
@@ -83,6 +88,7 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
       isFree ? t('tip.free') : t('tip.cost', { list: bagText(cost) }),
       !isFree && bagText(missing) ? t('tip.missing', { list: bagText(missing) }) : '',
       what !== 'dev' && canBuild && !(spots?.length) ? t('tip.noSpot') : '',
+      what === 'knight' ? t('knight.costs', { promote: bagText(COSTS.promote), activate: bagText(COSTS.activate) }) : '',
     ].filter(Boolean).join('\n');
   };
 
@@ -197,7 +203,8 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
               <GameCard key={`new-${c}`} id={c} kind="dev" count={n} fresh disabled />
             ))}
             {progressGroups.map(([c, n]) => (
-              <GameCard key={`p-${c}`} id={c} kind="progress" count={n} tut={`card-${c}`} disabled={!progressPlayable(c)} onClick={() => onCard(c, 'progress')} />
+              <GameCard key={`p-${c}`} id={c} kind="progress" count={n} tut={`card-${c}`} disabled={!progressPlayable(c)} why={progressWhy(c)}
+                onClick={() => onCard(c, 'progress')} />
             ))}
             {incoming > 0 && <span className="card-slot" data-fx="card-slot" aria-hidden="true" />}
           </div>
@@ -246,6 +253,20 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
         </div>
       </section>}
     </div>
+  );
+}
+
+/** A price as resource icons, with a count beside any resource needed more than once. */
+export function CostIcons({ cost, size = 16 }: { cost: Partial<Record<string, number>>; size?: number }) {
+  return (
+    <span className="cost-icons" aria-label={Object.entries(cost).map(([r, n]) => `${n} ${t(`res.${r}`)}`).join(', ')}>
+      {Object.entries(cost).map(([r, n]) => (
+        <span key={r} className="cost-icon">
+          <ResIcon r={r} size={size} />
+          {(n ?? 0) > 1 && <b>{n}</b>}
+        </span>
+      ))}
+    </span>
   );
 }
 

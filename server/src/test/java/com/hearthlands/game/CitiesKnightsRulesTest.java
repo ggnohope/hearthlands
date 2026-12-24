@@ -101,4 +101,53 @@ class CitiesKnightsRulesTest {
         g.act(0, Map.of("type", "roll"));
         assertEquals(1, g.players[0].progress.size() + g.players[0].progressVP, "red 2 fits level 1");
     }
+
+    @Test
+    void aWeddingWithNobodyAheadCannotBePlayed() {
+        Stage st = ckGame();
+        Game g = st.g;
+        st.progressCard(0, "wedding");
+        st.turn(0, "main");
+        for (Player o : g.others(0)) assertTrue(g.publicVP(o.seat) <= g.publicVP(0), "the setup leaves everyone level");
+
+        assertEquals("no_richer", g.progressBlock(0, "wedding"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> blocked = (Map<String, Object>) ((Map<String, Object>) GameView.view(g, 0).get("legal")).get("progressBlocked");
+        assertEquals("no_richer", blocked.get("wedding"));
+        GameException e = assertThrows(GameException.class, () -> g.act(0, Map.of("type", "progress", "card", "wedding")));
+        assertEquals("no_richer", e.getMessage());
+        assertTrue(g.players[0].progress.contains("wedding"), "the card stays in hand");
+
+        // Once someone is ahead (and holds cards), the wedding works.
+        st.city(1, st.settlements(1).get(0));
+        st.hand(1, Bag.WOOL, 2);
+        assertEquals(null, g.progressBlock(0, "wedding"));
+        g.act(0, Map.of("type", "progress", "card", "wedding"));
+        assertFalse(g.players[0].progress.contains("wedding"));
+    }
+
+    @Test
+    void warlordNeedsAnInactiveKnightAndBishopAnAwakeRobber() {
+        Stage st = ckGame();
+        Game g = st.g;
+        assertEquals("no_inactive", g.progressBlock(0, "warlord"));
+        st.knight(0, st.knightSpots(0).get(0), 1, false);
+        assertEquals(null, g.progressBlock(0, "warlord"));
+        assertEquals("robber_asleep", g.progressBlock(0, "bishop"));
+        assertEquals("no_enemy_knight", g.progressBlock(0, "deserter"));
+        assertEquals("no_progress", g.progressBlock(0, "spy"));
+    }
+
+    @Test
+    void eachCityWallRaisesTheHandLimitByTwo() {
+        Stage st = ckGame();
+        Game g = st.g;
+        assertEquals(7, g.handLimit(0));
+        st.wall(st.cities(0).get(0));
+        assertEquals(9, g.handLimit(0));
+        @SuppressWarnings("unchecked")
+        var players = (java.util.List<Map<String, Object>>) GameView.view(g, 1).get("players");
+        assertEquals(9, players.get(0).get("handLimit"));
+        assertEquals(7, players.get(1).get("handLimit"));
+    }
 }

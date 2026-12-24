@@ -39,7 +39,7 @@ export function PlayersPanel({ g, room, you, onKick }: { g: GameJ; room: RoomJ; 
               </span>
             </div>
             <div className="stats">
-              <Stat tip={`${t('ui.cards')}: ${p.cards}`} icon={<CardGlyph />} n={p.cards} />
+              <HandStat p={p} ck={ck} />
               {!ck && <Stat tip={`${t('build.dev')}: ${p.dev}`} icon={<CardGlyph dev />} n={p.dev} />}
               {!ck && <Stat tip={`${t('ui.knightsPlayed')}: ${p.knights}`} icon={<Shield />} n={p.knights} />}
               <Stat tip={`${t('ui.road')}: ${p.roadLen}`} icon={<RoadGlyph />} n={p.roadLen} />
@@ -98,7 +98,9 @@ export function PlayerStrip({ g, room, you, onOpen }: { g: GameJ; room: RoomJ; y
             <span className={`pchip-name${p.seat === you ? ' me' : ''}`}>{seat.name}</span>
             {busy.has(p.seat) && <span className="thinking" aria-hidden="true">…</span>}
             <span className="pchip-vp"><b>{p.seat === you && g.me ? g.me.vp : p.vp}</b><small>/{p.target}</small></span>
-            <span className="pchip-cards"><CardGlyph /> {p.cards}</span>
+            <span className={`pchip-cards${p.handLimit !== undefined && p.cards > p.handLimit ? ' over' : ''}`} data-tip={handTip(p, !!g.ck)}>
+              <CardGlyph /> <span>{p.cards}{p.handLimit !== undefined && <small>/{p.handLimit}</small>}</span>
+            </span>
             {titles > 0 && <span className="pchip-star" aria-label={t('ui.titles')}>★{titles > 1 ? titles : ''}</span>}
           </button>
         );
@@ -109,6 +111,22 @@ export function PlayerStrip({ g, room, you, onOpen }: { g: GameJ; room: RoomJ; y
 
 function Stat({ icon, n, tip }: { icon: JSX.Element; n: number; tip: string }) {
   return <span className="stat" data-tip={tip}>{icon}<b>{n}</b></span>;
+}
+
+function handTip(p: GameJ['players'][number], ck: boolean) {
+  if (p.handLimit === undefined) return `${t('ui.cards')}: ${p.cards}`;
+  return [t('ui.handLimit', { n: p.cards, max: p.handLimit }), ck ? t('ui.handLimitCk') : ''].filter(Boolean).join('\n');
+}
+
+/** Cards in hand against the most they may hold on a 7; over the limit it turns to a warning. */
+function HandStat({ p, ck }: { p: GameJ['players'][number]; ck: boolean }) {
+  const over = p.handLimit !== undefined && p.cards > p.handLimit;
+  return (
+    <span className={`stat hand-stat${over ? ' over' : ''}`} data-tip={handTip(p, ck)} aria-label={over ? `${handTip(p, ck)} (${t('ui.overLimit')})` : handTip(p, ck)}>
+      <CardGlyph />
+      <b>{p.cards}{p.handLimit !== undefined && <small>/{p.handLimit}</small>}</b>
+    </span>
+  );
 }
 
 export function Crown({ size = 12 }: { size?: number }) {

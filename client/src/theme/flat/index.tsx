@@ -9,13 +9,15 @@ const INK = '#3e3326';
 const CREAM = '#fbf3e4';
 const SHADOW = 'rgba(62,51,38,.16)';
 
+// Saturated player colours that none of the pastel tiles share; pieces also get a light outline on
+// the board (art.Haloed). Check every colour on every terrain in /?gallery.
 const PLAYER_COLORS: Record<string, string> = {
-  red: '#d9654b',
-  blue: '#4f86b8',
-  orange: '#ee9a3a',
-  green: '#5fa05d',
-  purple: '#8f6bb3',
-  brown: '#9a6a45',
+  red: '#d13447',
+  blue: '#2e64d6',
+  orange: '#f47312',
+  green: '#178a57',
+  purple: '#8446d2',
+  brown: '#74482a',
 };
 
 const TRACK_COLORS = ['#e9b949', '#4f7cac', '#5e9e5e'];
@@ -732,6 +734,7 @@ function Road({ c, x1, y1, x2, y2 }: { c: string; x1: number; y1: number; x2: nu
   return (
     <g>
       <line x1={x1 + 1.5} y1={y1 + 2.5} x2={x2 + 1.5} y2={y2 + 2.5} stroke="rgba(62,51,38,.2)" strokeWidth={14} strokeLinecap="round" />
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#ffffff" strokeWidth={19} strokeLinecap="round" />
       <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={shade(c)} strokeWidth={14} strokeLinecap="round" />
       <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={c} strokeWidth={8.5} strokeLinecap="round" />
     </g>

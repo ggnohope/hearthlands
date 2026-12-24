@@ -46,7 +46,7 @@ public class DevHearthlandsApplication {
                     for (Player p : g.players) {
                         for (int r = 0; r < (g.ck ? Bag.SIZE : Bag.RESOURCES); r++) if (p.hand.get(r) < 5) p.hand.add(r, 5 - p.hand.get(r));
                         if (g.ck && p.progress.size() < 3) {
-                            for (String c : List.of("spy", "commercialHarbor", "deserter", "smith", "inventor", "merchant", "warlord", "diplomat")) {
+                            for (String c : List.of("inventor", "spy", "commercialHarbor", "deserter", "smith", "merchant", "warlord", "diplomat")) {
                                 if (p.progress.size() >= 4) break;
                                 if (!p.progress.contains(c)) p.progress.add(c);
                             }

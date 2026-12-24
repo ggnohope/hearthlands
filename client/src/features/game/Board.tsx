@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
-import type { GameJ } from '../../shared/types';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type WheelEvent } from 'react';
+import type { GameJ, HexJ } from '../../shared/types';
 import type { RollHot } from './RollFx';
 import { has, t } from '../../shared/i18n';
 import {
-  Backdrop, Barbarian, Bridge, Camel, City, Conquered, FishingGround, Harbor, hexPoints, Knight, LakeTag, MerchantTent, NumberToken, PathKnight,
+  Backdrop, Barbarian, Bridge, Camel, City, Conquered, FishingGround, Haloed, Harbor, hexPoints, Knight, LakeTag, MerchantTent, NumberToken, PathKnight,
   Pirate, PLAYER_COLORS, R, River, Road, Robber, Settlement, Ship, TileDefs, tileHref,
 } from '../../theme/art';
 
@@ -51,6 +51,48 @@ interface Feature { kind: PickKind; id: number }
 const TERRAIN_RES: Record<string, string> = { hills: 'brick', forest: 'lumber', pasture: 'wool', fields: 'grain', mountains: 'ore', gold: 'gold' };
 const pipsOf = (n: number) => 6 - Math.abs(7 - n);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Two number tokens that just traded places (the Inventor), each flying from the other's tile. */
+interface TokenSwap { a: number; b: number; key: number }
+
+/**
+ * Watches the number tokens: when exactly two tiles trade numbers, as the Inventor does, returns the
+ * pair for the length of the animation. Runs before paint, so the tokens never show at their new
+ * places first.
+ */
+function useTokenSwap(hexes: HexJ[]): TokenSwap | null {
+  const prev = useRef<Map<number, number> | null>(null);
+  const [swap, setSwap] = useState<TokenSwap | null>(null);
+  useLayoutEffect(() => {
+    const before = prev.current;
+    prev.current = new Map(hexes.map((h) => [h.id, h.n]));
+    if (!before || before.size !== hexes.length) return;
+    const changed = hexes.filter((h) => before.get(h.id) !== h.n);
+    if (changed.length !== 2) return;
+    const [a, b] = changed;
+    if (a.n > 0 && b.n > 0 && before.get(a.id) === b.n && before.get(b.id) === a.n) setSwap({ a: a.id, b: b.id, key: Date.now() });
+  }, [hexes]);
+  useEffect(() => {
+    if (!swap) return;
+    const id = window.setTimeout(() => setSwap(null), 2200);
+    return () => clearTimeout(id);
+  }, [swap]);
+  return swap;
+}
+
+/** CSS variables for a token flying along an arc from (dx, dy) back to its own place; side picks the arc's side. */
+function swapPath(dx: number, dy: number, side: number): CSSProperties {
+  const len = Math.hypot(dx, dy) || 1;
+  const bend = Math.min(70, len * 0.35) * side;
+  const cx = dx / 2 - (dy / len) * bend, cy = dy / 2 + (dx / len) * bend;
+  const vars: Record<string, string> = {};
+  [0, 0.25, 0.5, 0.75].forEach((tt, i) => {
+    const u = 1 - tt;
+    vars[`--x${i}`] = `${(u * u * dx + 2 * u * tt * cx).toFixed(1)}px`;
+    vars[`--y${i}`] = `${(u * u * dy + 2 * u * tt * cy).toFixed(1)}px`;
+  });
+  return vars as CSSProperties;
+}
 
 function distToSeg(x: number, y: number, a: { x: number; y: number }, b: { x: number; y: number }) {
   const dx = b.x - a.x, dy = b.y - a.y;
@@ -199,6 +241,7 @@ export default function Board({ g, colors, mine, names, targets, onPick, onPiece
   const zoom = (f: number) => zoomAt(f, box.x + box.w / 2, box.y + box.h / 2);
 
   const isSel = (kind: PickKind, id: number) => targets.selected?.some((s) => s.kind === kind && s.id === id);
+  const swap = useTokenSwap(board.hexes);
 
   // Pointer over a target (mouse or pen only: a tap acts at once, so touch gets no preview).
   const [hot, setHot] = useState<{ kind: PickKind; id: number } | null>(null);
@@ -414,10 +457,26 @@ export default function Board({ g, colors, mine, names, targets, onPick, onPiece
                 <g key={`n${h.id}`} transform={`translate(${h.x * R} ${h.y * R})`}>
                   <Conquered />
                 </g>
-              ) : (
+              ) : swap && (h.id === swap.a || h.id === swap.b) ? null : (
                 <NumberToken key={`n${h.id}`} n={h.n} x={h.x * R} y={h.y * R} hot={h.n === sum} />
               )
             ) : null,
+          )}
+          {/* The Inventor's two tokens fly over the others to their new tiles, then ring once. */}
+          {swap && (
+            <g key={`sw${swap.key}`} pointerEvents="none">
+              {[swap.a, swap.b].map((id) => {
+                const h = board.hexes[id], o = board.hexes[id === swap.a ? swap.b : swap.a];
+                return (
+                  <g key={id} className="token-swap" style={swapPath((o.x - h.x) * R, (o.y - h.y) * R, id === swap.a ? 1 : -1)}>
+                    <NumberToken n={h.n} x={h.x * R} y={h.y * R} hot={h.n === sum} />
+                  </g>
+                );
+              })}
+              {[swap.a, swap.b].map((id) => (
+                <circle key={`r${id}`} className="swap-ring" cx={board.hexes[id].x * R} cy={board.hexes[id].y * R} r={30} />
+              ))}
+            </g>
           )}
           {board.hexes
             .filter((h) => h.t === 'lake')
@@ -458,7 +517,7 @@ export default function Board({ g, colors, mine, names, targets, onPick, onPiece
             if (p.t === 'ship') {
               return (
                 <g key={`e${p.e}`} transform={`translate(${(px(e.a) + px(e.b)) / 2} ${(py(e.a) + py(e.b)) / 2})`}>
-                  <Ship c={c} />
+                  <Haloed><Ship c={c} /></Haloed>
                 </g>
               );
             }
@@ -489,24 +548,24 @@ export default function Board({ g, colors, mine, names, targets, onPick, onPiece
             const [mx, my] = mid(k.e);
             return (
               <g key={`pk${k.e}`} transform={`translate(${mx} ${my})`}>
-                <PathKnight c={color(k.o)} moved={k.moved} />
+                <Haloed><PathKnight c={color(k.o)} moved={k.moved} /></Haloed>
               </g>
             );
           })}
           {pieces.buildings.map((b) => (
             <g key={`b${b.v}`} transform={`translate(${px(b.v)} ${py(b.v)})`}>
-              {b.t === 'city' ? <City c={color(b.o)} wall={b.wall} metro={b.metro} /> : <Settlement c={color(b.o)} />}
+              <Haloed>{b.t === 'city' ? <City c={color(b.o)} wall={b.wall} metro={b.metro} /> : <Settlement c={color(b.o)} />}</Haloed>
             </g>
           ))}
           {pieces.knights.map((k) => (
             <g key={`k${k.v}`} transform={`translate(${px(k.v)} ${py(k.v)}) scale(1.15)`}>
-              <Knight c={color(k.o)} level={k.level} active={k.active} />
+              <Haloed><Knight c={color(k.o)} level={k.level} active={k.active} /></Haloed>
             </g>
           ))}
 
           {g.merchant && (
             <g transform={`translate(${board.hexes[g.merchant.hex].x * R - 40} ${board.hexes[g.merchant.hex].y * R - 6})`}>
-              <MerchantTent c={color(g.merchant.owner)} />
+              <Haloed><MerchantTent c={color(g.merchant.owner)} /></Haloed>
             </g>
           )}
           {g.robber >= 0 && (

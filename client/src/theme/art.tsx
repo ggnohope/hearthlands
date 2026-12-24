@@ -2,6 +2,7 @@
  * The game's drawing vocabulary. Every piece is drawn by the current theme (see src/theme), so
  * components import from here and never care which style is active.
  */
+import type { ReactNode } from 'react';
 import { getTheme, livePalette } from '.';
 import type { PieceColor } from './types';
 import { buildingGlyph, CARD_ART, trackGlyph } from './cards';
@@ -40,6 +41,20 @@ export function LakeTag() { return <>{getTheme().LakeTag()}</>; }
 export function Backdrop(p: { x: number; y: number; w: number; h: number }) {
   const T = getTheme();
   return <>{T.Backdrop ? T.Backdrop(p) : null}</>;
+}
+
+/**
+ * A piece drawn twice: first as a light silhouette a few units wider (styled by .piece-halo, which
+ * overrides the drawing's own colours), then as itself. The outline keeps a piece readable on a tile of
+ * a similar colour, whatever the theme draws.
+ */
+export function Haloed({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <g className="piece-halo" aria-hidden="true">{children}</g>
+      {children}
+    </>
+  );
 }
 
 /** Bare icon group in a 24-unit box centred on 0,0, for use inside other SVGs. */

@@ -8,18 +8,23 @@ import { FantasyTileDefs, GROUND, INK, variantCount } from './tiles';
 import { ICONS } from './icons';
 
 const PAPER = '#f6e9cc';
+/** The light outline that lifts pieces off the tiles (also --piece-halo in theme.css). */
+const HALO = '#fff8e8';
 const SH = 'rgba(58,38,24,.22)';
 const K = { stroke: INK, strokeWidth: 2.1, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const };
 const KT = { ...K, strokeWidth: 1.5 };
 const dark = (c: string) => shade(c, 0.45, '#2a1a10');
 
+// Deep, saturated player colours: the tiles are light and earthy (greens, wheat, terracotta, lavender,
+// teal), so pieces must differ from them in depth as well as hue. A piece also gets a light outline on
+// the board (art.Haloed). Check every colour on every terrain in /?gallery.
 const PLAYER: Record<string, string> = {
-  red: '#d2513f',
-  blue: '#3f78b5',
-  orange: '#ec9a2e',
-  green: '#4f9a4a',
-  purple: '#8a5fb3',
-  brown: '#8e6040',
+  red: '#c42a3c',
+  blue: '#2557c8',
+  orange: '#f0700e',
+  green: '#13804f',
+  purple: '#7a3ec6',
+  brown: '#6b4226',
 };
 
 const TRACK = ['#e4ae2c', '#3f6fae', '#4f9a52'];
@@ -210,6 +215,7 @@ function Road({ c, x1, y1, x2, y2 }: { c: string; x1: number; y1: number; x2: nu
   return (
     <g strokeLinecap="round">
       <line x1={x1 + 1.5} y1={y1 + 3} x2={x2 + 1.5} y2={y2 + 3} stroke={SH} strokeWidth={15} />
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={HALO} strokeWidth={20} />
       <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={INK} strokeWidth={15} />
       <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={c} strokeWidth={10.5} />
       <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={tint(c, 0.55)} strokeWidth={2.5} strokeDasharray="3 8" />
