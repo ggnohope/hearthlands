@@ -6,7 +6,7 @@
 // the folded hand on phones), the robber/pirate choice (through the pirate lesson), a built bridge
 // (through the rivers lesson), dropped and dead sockets, a second tab, removing players and a table
 // that is gone, the private card effects (a stolen card, a bought card shown before it joins the
-// hand), the volume sliders and the trade offer timer, and checks that nothing scrolls sideways and that the page logs no errors.
+// hand), the volume sliders and the trade offer timer, the 3D table (on software graphics), and checks that nothing scrolls sideways and that the page logs no errors.
 // Screenshots go to the output folder.
 //
 //   1. Start the server:      cd server && ./mvnw spring-boot:run
@@ -14,7 +14,7 @@
 //   3. Install Playwright once, without touching package.json:
 //        cd client && npm i --no-save playwright && npx playwright install chromium
 //   4. node scripts/ui-check.mjs [client=http://localhost:5173] [out=<tmp>/hearthlands-ui-check]
-//      ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx,offer runs a subset; a failed step leaves a FAILED-*.png screenshot.
+//      ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx,offer,3d runs a subset; a failed step leaves a FAILED-*.png screenshot.
 //
 // Needs Node 22+ (global WebSocket). Exits 1 if any check failed; every failure is listed at the end.
 
@@ -833,12 +833,103 @@ async function checkConnection(browser) {
   await page.context().close();
 }
 
+// ---------------------------------------------------------------------------------- the 3D table
+
+/**
+ * The look is chosen in the lobby and stays for the whole game; the 3D board starts, takes keyboard and touch, and comes
+ * back after the graphics context is lost. `flat` is a browser without WebGL: the same 3D table shows there in 2D.
+ * Runs on software graphics, so it says nothing about speed.
+ */
+async function check3D(browser, flat) {
+  console.log('\n3D table (desk and phone, vi)');
+  const light = (page) => page.context().addInitScript(() => {
+    localStorage.setItem('hl.3d.force', '1');
+    localStorage.setItem('hl.3d.quality', 'low');
+  });
+  const page = await newTab(browser, 'desk', 'vi');
+  await light(page);
+  await page.goto(base + '/');
+  check(await page.locator('.home-scene.live').waitFor({ timeout: 60000 }).then(() => true, () => false), 'home: the island is drawn live');
+  await shot(page, '3d-home');
+  await page.locator('input[name=nickname]').fill('Tester');
+  await page.locator('.home-card button.primary').first().click();
+  const room = await until(async () => (await tabState(page))?.room?.code, 'room');
+  const look = async () => (await tabState(page)).room.settings.theme;
+  check(await until(async () => (await look()) === 'diorama', 'the first look').catch(() => false), 'lobby: 3D is chosen from the start');
+  for (const id of ['fantasy', 'diorama']) {
+    await page.locator(`.look:has(input[value=${id}])`).click();
+    check(await until(async () => (await look()) === id, id, 5000).catch(() => false), `lobby: the host can choose ${id}`);
+  }
+  await shot(page, '3d-lobby');
+  await noSideScroll(page, '3D lobby');
+
+  // A guest on a phone and one whose browser has no WebGL.
+  const phone = await newTab(browser, 'tall', 'vi');
+  await light(phone);
+  const plain = await newTab(flat, 'desk', 'vi');
+  for (const [p, name] of [[phone, 'Phone'], [plain, 'Plain']]) {
+    await p.goto(`${base}/?room=${room}`);
+    await p.locator('input[name=nickname]').fill(name);
+    await p.locator('.home-card button.primary').first().click();
+    await p.locator('.lobby').waitFor();
+  }
+  check(await phone.locator('.look input:not(:disabled)').count() === 0, 'lobby: a guest sees the look but cannot change it');
+  await shot(phone, '3d-lobby-phone');
+  await tabSend(page, { t: 'settings', settings: { ...(await tabState(page)).room.settings, taskTimeout: 30 } });
+  await tabSend(page, { t: 'start' });
+  for (const p of [page, phone]) await p.locator('.b3-stage.ready').waitFor({ timeout: 90000 });
+  check(await page.locator('.look, .looks').count() === 0, 'in the game there is no way to switch the look');
+  await plain.locator('svg.board').waitFor({ timeout: 10000 });
+  check(await plain.evaluate(() => document.documentElement.dataset.theme) === 'fantasy', 'without WebGL the same table shows in 2D');
+  await shot(plain, '3d-table-in-2d');
+
+  // The opening: the desk seat by keyboard, the phone by touch, the plain one over its socket.
+  const seats = [page, phone, plain];
+  for (let i = 0; i < 18; i++) {
+    const g = (await tabState(page)).game;
+    if (g.turn.phase !== 'setup') break;
+    const p = seats[g.turn.current];
+    await until(async () => JSON.stringify((await tabState(p)).game.turn) === JSON.stringify(g.turn), 'the placing player sees the turn');
+    const L = (await tabState(p)).game.legal;
+    if (p === plain) {
+      await tabSend(p, { t: 'act', a: g.turn.setupStep === 'settlement' ? { type: 'build', what: g.turn.setupKind, vertex: L.setupVertices[0] } : { type: 'build', what: 'road', edge: L.roads[0] } });
+    } else if (p === page) {
+      await p.locator('.b3-keys button').first().focus();
+      await p.keyboard.press('Enter');
+    } else {
+      const spots = await p.locator('.b3-keys button').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+      const [x, y] = spots.find(([a, b]) => a > 60 && a < 330 && b > 180 && b < 560) ?? spots[0];
+      await p.touchscreen.tap(x, y);
+      await p.locator('.b3-ask').waitFor({ timeout: 15000 });
+      if (i < 3) await shot(p, '3d-phone-ask');
+      check(JSON.stringify((await tabState(p)).game.turn) === JSON.stringify(g.turn), 'phone: the first tap only shows the piece');
+      await p.locator('.b3-ask .primary').click();
+    }
+    await until(async () => JSON.stringify((await tabState(page)).game.turn) !== JSON.stringify(g.turn), 'the piece is placed', 30000);
+  }
+  check((await tabState(page)).game.turn.phase === 'roll', 'keyboard and touch place every opening piece');
+  await shot(page, '3d-game');
+  await noSideScroll(page, '3D desk');
+  await fitsScreen(page, '3D desk');
+  await noSideScroll(phone, '3D phone');
+  await fitsScreen(phone, '3D phone');
+  await shot(phone, '3d-game-phone');
+  await page.evaluate(() => document.querySelector('.b3-canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
+  await page.waitForTimeout(500);
+  check(await page.locator('.b3-stage.ready').waitFor({ timeout: 90000 }).then(() => true, () => false), 'the board comes back after the graphics context is lost');
+  for (const p of seats) {
+    check(p.errors.length === 0, `no page errors (${p.errors.slice(0, 2).join(' | ')})`);
+    await p.context().close();
+  }
+}
+
 // ---------------------------------------------------------------------------------- run
 
-// ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx,offer runs a subset.
+// ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx,offer,3d runs a subset.
 const only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null;
 const want = (name) => !only || only.has(name);
-const browser = await chromium.launch();
+// The 2D checks run without WebGL, where the 3D table is shown in 2D too.
+const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
 const t0 = Date.now();
 try {
   if (want('home')) {
@@ -861,6 +952,10 @@ try {
     await checkFx(browser, 'tall', 'en');
     await checkVolume(browser, 'desk', 'vi');
     await checkVolume(browser, 'tall', 'en');
+  }
+  if (want('3d')) {
+    const gl = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+    await check3D(gl, browser).finally(() => gl.close());
   }
 } catch (e) {
   check(false, `run stopped: ${e.message}`);

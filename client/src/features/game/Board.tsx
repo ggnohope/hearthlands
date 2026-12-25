@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type WheelEvent } from 'react';
-import type { GameJ, HexJ } from '../../shared/types';
+import { useMemo, useRef, useState, type CSSProperties, type PointerEvent, type WheelEvent } from 'react';
+import type { GameJ } from '../../shared/types';
 import type { RollHot } from './RollFx';
-import { has, t } from '../../shared/i18n';
+import { t } from '../../shared/i18n';
+import { describe, tilesAround, useTokenSwap, type Feature } from './boardInfo';
 import {
   Backdrop, Barbarian, Bridge, Camel, City, Conquered, FishingGround, Haloed, Harbor, hexPoints, Knight, LakeTag, MerchantTent, NumberToken, PathKnight,
   Pirate, PLAYER_COLORS, R, River, Road, Robber, Settlement, Ship, TileDefs, tileHref,
@@ -26,7 +27,8 @@ export interface Targets {
   ghost?: Ghost;
 }
 
-interface Props {
+/** What a board shows and reports, whichever way it is drawn (2D here, 3D in src/board3d). */
+export interface BoardProps {
   g: GameJ;
   /** Tutorial highlights: drawn as glowing rings, never clickable. */
   focus?: { vertices: number[]; edges: number[]; hexes: number[] };
@@ -46,39 +48,6 @@ interface Props {
 }
 
 interface View { k: number; tx: number; ty: number }
-interface Feature { kind: PickKind; id: number }
-
-const TERRAIN_RES: Record<string, string> = { hills: 'brick', forest: 'lumber', pasture: 'wool', fields: 'grain', mountains: 'ore', gold: 'gold' };
-const pipsOf = (n: number) => 6 - Math.abs(7 - n);
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/** Two number tokens that just traded places (the Inventor), each flying from the other's tile. */
-interface TokenSwap { a: number; b: number; key: number }
-
-/**
- * Watches the number tokens: when exactly two tiles trade numbers, as the Inventor does, returns the
- * pair for the length of the animation. Runs before paint, so the tokens never show at their new
- * places first.
- */
-function useTokenSwap(hexes: HexJ[]): TokenSwap | null {
-  const prev = useRef<Map<number, number> | null>(null);
-  const [swap, setSwap] = useState<TokenSwap | null>(null);
-  useLayoutEffect(() => {
-    const before = prev.current;
-    prev.current = new Map(hexes.map((h) => [h.id, h.n]));
-    if (!before || before.size !== hexes.length) return;
-    const changed = hexes.filter((h) => before.get(h.id) !== h.n);
-    if (changed.length !== 2) return;
-    const [a, b] = changed;
-    if (a.n > 0 && b.n > 0 && before.get(a.id) === b.n && before.get(b.id) === a.n) setSwap({ a: a.id, b: b.id, key: Date.now() });
-  }, [hexes]);
-  useEffect(() => {
-    if (!swap) return;
-    const id = window.setTimeout(() => setSwap(null), 2200);
-    return () => clearTimeout(id);
-  }, [swap]);
-  return swap;
-}
 
 /** CSS variables for a token flying along an arc from (dx, dy) back to its own place; side picks the arc's side. */
 function swapPath(dx: number, dy: number, side: number): CSSProperties {
@@ -100,7 +69,7 @@ function distToSeg(x: number, y: number, a: { x: number; y: number }, b: { x: nu
   return Math.hypot(x - (a.x + k * dx), y - (a.y + k * dy));
 }
 
-export default function Board({ g, colors, mine, names, targets, onPick, onPiece, focus, coarse, tight, rollHot }: Props) {
+export default function Board({ g, colors, mine, names, targets, onPick, onPiece, focus, coarse, tight, rollHot }: BoardProps) {
   const { board, pieces } = g;
   const svgRef = useRef<SVGSVGElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -310,10 +279,7 @@ export default function Board({ g, colors, mine, names, targets, onPick, onPiece
   // ---------------------------------------------------------- inspector: what is under the pointer
   const [info, setInfo] = useState<{ x: number; y: number; f: Feature } | null>(null);
   const infoTimer = useRef(0);
-  const adj = useMemo(
-    () => board.vertices.map((v) => board.hexes.filter((h) => Math.hypot(h.x - v.x, h.y - v.y) < 1.1).map((h) => h.id)),
-    [board],
-  );
+  const adj = useMemo(() => tilesAround(board), [board]);
   /** The board feature at a screen point: a corner first, then a side, then a tile. */
   const featureAt = (cx: number, cy: number): Feature | null => {
     const [vx, vy] = toView(cx, cy);
@@ -340,57 +306,9 @@ export default function Board({ g, colors, mine, names, targets, onPick, onPiece
     if (f) infoTimer.current = window.setTimeout(() => setInfo({ x: cx, y: cy, f }), delay);
   };
 
-  const harborOf = (pred: (h: GameJ['board']['harbors'][number]) => boolean) => board.harbors.find(pred);
-  const harborText = (type: string) => t('insp.harbor', { rate: type === 'any' ? '3:1' : `2:1 ${t(`res.${type}`)}` });
-  const yieldText = (v: number) => {
-    const hs = adj[v].map((h) => board.hexes[h]).filter((h) => h.n > 0 && TERRAIN_RES[h.t]);
-    if (!hs.length) return null;
-    const list = hs.sort((a, b) => pipsOf(b.n) - pipsOf(a.n)).map((h) => `${h.n} ${t(`res.${TERRAIN_RES[h.t]}`)}`).join(' · ');
-    return t('insp.yield', { list, pips: hs.reduce((a, h) => a + pipsOf(h.n), 0) });
-  };
-  const describe = (f: Feature): { title: string; lines: (string | null)[] } | null => {
-    if (f.kind === 'vertex') {
-      const b = buildingAt(f.id), k = knightAt(f.id);
-      const hb = harborOf((h) => board.edges[h.edge].a === f.id || board.edges[h.edge].b === f.id);
-      if (b) {
-        const title = b.metro ? t('insp.metro', { track: t(`track.${b.metro}`) }) : cap(t(`piece.${b.t}`));
-        return { title, lines: [t('insp.owner', { p: names[b.o] }), b.wall ? cap(t('piece.wall')) : null, yieldText(f.id), hb ? harborText(hb.type) : null] };
-      }
-      if (k) return { title: t('insp.knight', { n: k.level }), lines: [t('insp.owner', { p: names[k.o] }), t(k.active ? 'insp.active' : 'insp.asleep')] };
-      const y = yieldText(f.id);
-      return y || hb ? { title: t('insp.spot'), lines: [y, hb ? harborText(hb.type) : null] } : null;
-    }
-    if (f.kind === 'edge') {
-      const p = pieces.edges.find((x) => x.e === f.id), pk = pieces.pathKnights?.find((x) => x.e === f.id);
-      const hb = harborOf((h) => h.edge === f.id);
-      if (p) return { title: cap(t(`piece.${p.t}`)), lines: [t('insp.owner', { p: names[p.o] }), pk ? t('insp.pathKnight', { p: names[pk.o] }) : null] };
-      if (pk) return { title: t('insp.pathKnight', { p: names[pk.o] }), lines: [] };
-      return hb ? { title: harborText(hb.type), lines: [] } : null;
-    }
-    const h = board.hexes[f.id];
-    if (h.t === 'sea') return g.pirate === h.id ? { title: cap(t('terrain.sea')), lines: [t('insp.pirate')] } : null;
-    if (!has(`terrain.${h.t}`)) return null;
-    const res = TERRAIN_RES[h.t];
-    const built = board.vertices
-      .filter((v) => adj[v.id].includes(h.id))
-      .map((v) => buildingAt(v.id))
-      .filter((b) => !!b)
-      .map((b) => `${names[b!.o]} (${t(`piece.${b!.t}`)})`);
-    return {
-      title: cap(t(`terrain.${h.t}`)),
-      lines: [
-        res ? t('insp.produces', { res: t(`res.${res}`) }) : null,
-        h.n > 0 ? t('insp.number', { n: h.n, pct: Math.round((pipsOf(h.n) / 36) * 100) }) : null,
-        conquered.has(h.id) ? t('insp.conquered') : null,
-        g.robber === h.id ? t('insp.robber') : null,
-        g.merchant?.hex === h.id ? t('insp.merchant', { p: names[g.merchant.owner] }) : null,
-        built.length ? t('insp.here', { list: built.join(', ') }) : null,
-      ],
-    };
-  };
   const infoCard = (() => {
     if (!info || !wrapRef.current) return null;
-    const d = describe(info.f);
+    const d = describe(g, names, adj, info.f);
     if (!d) return null;
     const rect = wrapRef.current.getBoundingClientRect();
     const left = info.x - rect.left, top = info.y - rect.top;

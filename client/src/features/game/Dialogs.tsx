@@ -5,10 +5,12 @@ import { act, send } from '../../shared/net';
 import { play } from '../../shared/sound';
 import { Die } from './Panels';
 import { PLAYER_COLORS, RES_COLORS, ResIcon, TrackGlyph, TRACK_COLORS } from '../../theme/art';
+import { getTheme } from '../../theme';
+import { Crest } from './Hud3D';
 import GameCard from './GameCard';
 import { bagTotal, COMMODITIES, RESOURCES, TRACKS } from './rules';
 
-export function Modal({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean }) {
+export function Modal({ title, children, onClose, wide, className = '' }: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -32,7 +34,7 @@ export function Modal({ title, children, onClose, wide }: { title: string; child
   }, []);
   return (
     <div className="modal-back" onClick={onClose}>
-      <div ref={box} tabIndex={-1} className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div ref={box} tabIndex={-1} className={`modal${wide ? ' wide' : ''} ${className}`.trim()} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <h2>{title}</h2>
         {children}
       </div>
@@ -179,14 +181,21 @@ export const resOptions = (types: Res[]): ChoiceOption[] =>
   types.map((r) => ({ id: r, label: t(`res.${r}`), icon: <ResIcon r={r} size={30} />, color: RES_COLORS[r] }));
 
 export const playerOptions = (room: RoomJ, seats: number[]): ChoiceOption[] =>
-  seats.map((s) => ({ id: s, label: room.seats[s].name, color: PLAYER_COLORS[room.seats[s].color], icon: <span className="chip big" /> }));
+  seats.map((s) => {
+    const { name, color } = room.seats[s];
+    // The 3D look's player colours are deep: the mark carries them, the name stays on paper.
+    return getTheme().dim === '3d' ? { id: s, label: name, icon: <Crest color={color} size={44} /> } : { id: s, label: name, color: PLAYER_COLORS[color], icon: <span className="chip big" /> };
+  });
+
+/** The 3D look keeps dark words on light cards. */
+const trackTint = (i: number) => (getTheme().dim === '3d' ? `color-mix(in srgb, ${TRACK_COLORS[i]} 52%, #fff6e2)` : TRACK_COLORS[i]);
 
 export function ProgressPickDialog({ g }: { g: GameJ }) {
   return (
     <Chooser
       title={t('dlg.progressPick')}
       options={TRACKS.map((tr, i) => ({
-        id: i, label: t(`track.${tr}`), color: TRACK_COLORS[i], disabled: !g.ck?.decks[i],
+        id: i, label: t(`track.${tr}`), color: trackTint(i), disabled: !g.ck?.decks[i],
         icon: <TrackGlyph track={tr} size={34} fill="var(--paper-hi)" />, hint: t('ui.deckLeft', { n: g.ck?.decks[i] ?? 0 }),
       }))}
       onPick={(id) => act({ type: 'progressPick', track: id })}
@@ -348,7 +357,7 @@ export function TradeDialog({ g, room, you, init, onClose }: { g: GameJ; room: R
   const gone = !!init?.replyTo && (!answered || !!answered.expired);
   const answeredLeft = answered ? room.offerTimers?.[String(answered.id)] : undefined;
   return (
-    <Modal title={init?.replyTo ? t('act.counter') : t('act.trade')} onClose={onClose} wide>
+    <Modal title={init?.replyTo ? t('act.counter') : t('act.trade')} onClose={onClose} wide className="trade">
       {myTurn && (
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={tab === 'bank'} onClick={() => setTab('bank')}>{t('dlg.bank')}</button>
@@ -539,7 +548,7 @@ export function FishDialog({ g, room, onClose, onRoad }: { g: GameJ; room: RoomJ
     return <Chooser title={t('fish.4')} top={<HandRow g={g} />} options={resOptions(RESOURCES)} onPick={(id) => { act({ type: 'fish', cost: 4, res: RESOURCES.indexOf(id as Res) }); onClose(); }} onClose={onClose} />;
   if (cost === 7 && g.ck)
     return (
-      <Chooser title={t('fish.7')} options={TRACKS.map((tr, i) => ({ id: i, label: t(`track.${tr}`), color: TRACK_COLORS[i] }))}
+      <Chooser title={t('fish.7')} options={TRACKS.map((tr, i) => ({ id: i, label: t(`track.${tr}`), color: trackTint(i) }))}
         onPick={(id) => { act({ type: 'fish', cost: 7, track: id }); onClose(); }} onClose={onClose} />
     );
   return (

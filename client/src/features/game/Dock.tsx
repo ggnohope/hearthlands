@@ -1,9 +1,13 @@
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { GameJ, Res } from '../../shared/types';
 import { t } from '../../shared/i18n';
 import { act } from '../../shared/net';
 import { Bridge, City, Knight, PLAYER_COLORS, RES_COLORS, ResIcon, Road, Settlement, Ship } from '../../theme/art';
 import { canAfford, COSTS, COMMODITIES, RESOURCES, TRACK_COMMODITY, TRACKS } from './rules';
 import GameCard from './GameCard';
+import { Modal } from './Dialogs';
+import { DEV_PIC, HandCard, piecePic, Tray3D } from './Hud3D';
 
 export type BuildWhat = 'road' | 'ship' | 'bridge' | 'settlement' | 'city' | 'wall' | 'knight';
 
@@ -36,12 +40,18 @@ interface Props {
   mini?: boolean;
   /** Phones: fold or unfold the hand; absent where folding is not offered. */
   onFold?: (mini: boolean) => void;
+  /** The 3D table: painted pieces and tall cards; `tray` when the dice lie here too. */
+  d3?: boolean;
+  tray?: boolean;
+  /** 3D on a phone: the development or progress cards share one tile that opens them. */
+  pocket?: boolean;
 }
 
-export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, openFish, openBoot, openGoldBuy, setupShip, setSetupShip, held = {}, heldCards = {}, mini, onFold }: Props) {
+export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, openFish, openBoot, openGoldBuy, setupShip, setSetupShip, held = {}, heldCards = {}, mini, onFold, d3, tray, pocket }: Props) {
   const me = g.me!;
   const L = g.legal ?? {};
   const turn = g.turn;
+  const [cardsOpen, setCardsOpen] = useState(false);
   const ck = !!g.ck;
   const noTasks = g.pending.length === 0;
   const myTurn = turn.current === you;
@@ -92,11 +102,22 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
     ].filter(Boolean).join('\n');
   };
 
+  /** 3D: a tile that cannot be used says what is in the way, in place of its price. */
+  const lack = (what: BuildWhat | 'dev', spots: number[] | undefined) => {
+    const short = Object.entries(COSTS[what]).filter(([r, n]) => (me.hand[r as Res] ?? 0) < (n ?? 0));
+    if (short.length === 1) {
+      const [r, n] = short[0];
+      return <><span className="lack-word">{t('b3.miss')}</span> {(n ?? 0) - (me.hand[r as Res] ?? 0)} <ResIcon r={r} size={20} /></>;
+    }
+    return !short.length && what !== 'dev' && !spots?.length ? t('b3.noSpot') : null;
+  };
+
   const buildBtn = (what: BuildWhat | 'dev', spots: number[] | undefined, icon: JSX.Element) => {
     const cost = COSTS[what];
     const isFree = free && (what === 'road' || what === 'ship');
     const ok = canBuild && (isFree || canAfford(me.hand, cost)) && (what === 'dev' || (spots?.length ?? 0) > 0);
     const active = mode.k === 'build' && mode.what === what;
+    const why = d3 && !ok && !isFree ? lack(what, spots) : null;
     return (
       <button
         key={what}
@@ -112,17 +133,17 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
       >
         {/* The inner box lets phones rearrange icon, name and cost by the tile's own width. */}
         <span className="build-in">
-          <svg viewBox="-30 -30 60 60" width={34} height={34} aria-hidden="true">{icon}</svg>
-          <span className="build-label">{t(`build.${what}`)}</span>
+          {d3 ? <img className="build-pic" src={what === 'dev' ? DEV_PIC : piecePic(what, color)} alt="" /> : <svg viewBox="-30 -30 60 60" width={34} height={34} aria-hidden="true">{icon}</svg>}
+          <span className="build-label">{t(d3 && what === 'dev' ? 'b3.dev' : `build.${what}`)}</span>
           {/* One icon per card; phones show one icon per resource with its count instead (.cost-n). */}
-          <span className="cost">
+          {why ? <span className="lack">{why}</span> : <span className="cost">
             {isFree ? <em>0</em> : Object.entries(cost).map(([r, n]) => (
               <span key={r} className="cost-item">
                 {Array.from({ length: n ?? 0 }, (_, i) => <ResIcon key={i} r={r} size={13} />)}
                 {(n ?? 0) > 1 && <b className="cost-n">{n}</b>}
               </span>
             ))}
-          </span>
+          </span>}
         </span>
       </button>
     );
@@ -162,15 +183,38 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
     );
   }
 
+  /** Every card with its text, as buttons (the 2D hand, and the list behind the phone's tile). */
+  const pick = (c: string, src: 'dev' | 'progress') => {
+    setCardsOpen(false);
+    onCard(c, src);
+  };
+  const wideCards = (full?: boolean) => (
+    <>
+      {devGroups.map(([c, n]) => (
+        <GameCard key={c} id={c} kind="dev" count={n} full={full} tut={`card-${c}`} disabled={!devPlayable(c)} onClick={() => pick(c, 'dev')} />
+      ))}
+      {newGroups.map(([c, n]) => (
+        <GameCard key={`new-${c}`} id={c} kind="dev" count={n} full={full} fresh disabled />
+      ))}
+      {progressGroups.map(([c, n]) => (
+        <GameCard key={`p-${c}`} id={c} kind="progress" count={n} full={full} tut={`card-${c}`} disabled={!progressPlayable(c)} why={progressWhy(c)}
+          onClick={() => pick(c, 'progress')} />
+      ))}
+    </>
+  );
+  const cardCount = [...devGroups, ...newGroups, ...progressGroups].reduce((a, [, n]) => a + n, 0);
+  const playable = devGroups.some(([c]) => devPlayable(c)) || progressGroups.some(([c]) => progressPlayable(c));
+
   return (
     <div className="dock">
+      {tray && <Tray3D g={g} />}
       <section className="panel hand" aria-label={t('ui.hand')} data-tut="hand">
         {foldBtn}
         <div className="res-cards">
           {types.map((r) => {
             const n = Math.max(0, (me.hand[r as Res] ?? 0) - (held[r] ?? 0));
             return (
-              <div key={r} data-res={r} className={`res-card${n ? '' : ' empty'}`} style={{ background: RES_COLORS[r] }} data-tip={resTip(r, n)}>
+              <div key={r} data-res={r} data-n={d3 ? Math.min(n, 3) : undefined} className={`res-card${n ? '' : ' empty'}`} style={{ background: RES_COLORS[r] }} data-tip={resTip(r, n)}>
                 <ResIcon r={r} size={28} />
                 <b>{n}</b>
                 <small>{t(`res.${r}`)}</small>
@@ -193,19 +237,25 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
               <small>{t('ui.fishCard', { n: me.fish.length })}</small>
             </button>
           )}
+          {pocket && cardCount > 0 && (
+            <button className={`res-card cards-tile${playable ? ' ready' : ''}`} data-tut="cards" data-fx="card-slot" onClick={() => setCardsOpen(true)}>
+              <img src={ck ? piecePic('knight', color) : DEV_PIC} alt="" />
+              <b>{cardCount}</b>
+              <small>{t('hud.dev', { n: '' }).trim()}</small>
+            </button>
+          )}
         </div>
-        {(devGroups.length > 0 || me.devNew.length > 0 || me.progress.length > 0) && (
+        {!pocket && (devGroups.length > 0 || me.devNew.length > 0 || me.progress.length > 0) && (
           <div className="play-cards" data-tut="cards">
-            {devGroups.map(([c, n]) => (
-              <GameCard key={c} id={c} kind="dev" count={n} tut={`card-${c}`} disabled={!devPlayable(c)} onClick={() => onCard(c, 'dev')} />
+            {d3 && devGroups.map(([c, n]) => (
+              <HandCard key={c} id={c} kind="dev" color={color} count={n} tut={`card-${c}`} disabled={!devPlayable(c)} onClick={() => onCard(c, 'dev')} />
             ))}
-            {newGroups.map(([c, n]) => (
-              <GameCard key={`new-${c}`} id={c} kind="dev" count={n} fresh disabled />
-            ))}
-            {progressGroups.map(([c, n]) => (
-              <GameCard key={`p-${c}`} id={c} kind="progress" count={n} tut={`card-${c}`} disabled={!progressPlayable(c)} why={progressWhy(c)}
+            {d3 && newGroups.map(([c, n]) => <HandCard key={`new-${c}`} id={c} kind="dev" color={color} count={n} fresh disabled />)}
+            {d3 && progressGroups.map(([c, n]) => (
+              <HandCard key={`p-${c}`} id={c} kind="progress" color={color} count={n} tut={`card-${c}`} disabled={!progressPlayable(c)} why={progressWhy(c)}
                 onClick={() => onCard(c, 'progress')} />
             ))}
+            {!d3 && wideCards()}
             {incoming > 0 && <span className="card-slot" data-fx="card-slot" aria-hidden="true" />}
           </div>
         )}
@@ -252,6 +302,14 @@ export default function Dock({ g, you, color, mode, setMode, onCard, openTrade, 
           {sbTurn && <button className="primary" data-tut="pass" onClick={() => act({ type: 'sbPass' })}>{t('act.pass')}</button>}
         </div>
       </section>}
+      {/* Outside the dock, whose own layer would put the board's buttons over it. */}
+      {pocket && cardsOpen && cardCount > 0 && createPortal(
+        <Modal title={t(ck ? 'hud.progressCards' : 'hud.devCards')} onClose={() => setCardsOpen(false)}>
+          <div className="gcard-grid">{wideCards(true)}</div>
+          <div className="modal-actions"><button onClick={() => setCardsOpen(false)}>{t('ui.close')}</button></div>
+        </Modal>,
+        document.body,
+      )}
     </div>
   );
 }

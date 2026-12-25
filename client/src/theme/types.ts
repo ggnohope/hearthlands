@@ -30,6 +30,8 @@ export interface Theme {
   blurb: Txt;
   /** Value written to <html data-theme>; the theme's CSS keys off it. */
   cssId: string;
+  /** '3d': the table is shown by src/board3d instead of being drawn from this theme. */
+  dim?: '3d';
 
   palette: {
     /** Player colours by name (red, blue, orange, green, purple, brown). */

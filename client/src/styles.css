@@ -77,28 +77,13 @@ input, select {
 .hint { color: var(--ink-soft); font-size: 13px; }
 .res-icon { display: block; flex: none; }
 
-/* ---------------------------------------------------------------- home */
+/* ---------------------------------------------------------------- shared by the pages outside a game (home and lobby have their own files) */
 
-.home {
-  min-height: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(320px, 440px);
-  align-items: center;
-  gap: 24px;
-  padding: 32px clamp(16px, 5vw, 72px);
-  max-width: 1200px;
-  margin: 0 auto;
-}
-.corner { position: fixed; top: 14px; right: 14px; z-index: 5; }
 .themed { display: contents; }
 .prefs { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .sound-toggles button { display: inline-grid; place-items: center; padding: 6px 9px; }
 .sound-toggles button[aria-pressed='false'] { color: var(--ink-soft); }
 .topbar .sound-toggles { flex: none; }
-.home-art .islet { width: 100%; max-height: 78vh; display: block; filter: drop-shadow(6px 9px 0 rgba(62, 51, 38, 0.18)); }
-.home-card { padding: 28px; display: flex; flex-direction: column; gap: 14px; container-type: inline-size; }
-/* About 6.4em wide in either theme's face; 14cqi keeps a margin for wider rendering. */
-.home-card .wordmark { font-size: min(64px, 14cqi); }
 .wordmark {
   font-size: clamp(44px, 6vw, 64px);
   letter-spacing: -0.01em;
@@ -106,23 +91,9 @@ input, select {
   line-height: 0.95;
 }
 .wordmark.small { font-size: 30px; }
-.tagline { font-size: 17px; color: var(--ink-soft); max-width: 34ch; }
 .field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 13px; }
-.divider { text-align: center; color: var(--ink-soft); font-size: 13px; }
-.join-row { display: flex; gap: 8px; }
-.join-row button { white-space: nowrap; }
-.code-input { font-family: var(--display); font-weight: 800; letter-spacing: 0.12em; font-size: 18px; }
 
-/* ---------------------------------------------------------------- lobby */
 
-.lobby { max-width: 1040px; margin: 0 auto; padding: 22px 16px 40px; }
-.lobby-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
-.lobby-head .wordmark { color: var(--on-page); }
-.lobby-grid { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
-.room-card { display: flex; flex-direction: column; gap: 12px; }
-.room-label { color: var(--ink-soft); font-size: 13px; }
-.room-code { font: 800 46px/1 var(--display); letter-spacing: 0.1em; }
-.room-card h2 small { color: var(--ink-soft); font-weight: 600; font-size: 14px; }
 .seats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .seats li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--paper-hi); border-radius: 12px; border-left: 6px solid var(--pc); font-weight: 600; }
 .seats li.away > :not(.seat-kick) { opacity: 0.5; }
@@ -136,12 +107,6 @@ input, select {
 .player-head .kick-btn svg { flex: none; }
 .pchip.out { opacity: 0.45; }
 .seats em { font-style: normal; font-size: 12px; color: var(--ink-soft); font-weight: 500; }
-.swatches { display: flex; gap: 8px; flex-wrap: wrap; }
-.swatch { width: 32px; height: 32px; padding: 0; border-radius: 50%; }
-.swatch.on { outline: 3px solid var(--ink); outline-offset: 2px; }
-.lobby-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 6px; }
-.rules-card { display: flex; flex-direction: column; gap: 8px; }
-.rules-card h2 { margin-top: 8px; }
 .option { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--paper-hi); border: 2px solid transparent; cursor: pointer; }
 .option.on { border-color: var(--ink); background: var(--paper-warm); }
 .option input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--ok); flex: none; }
@@ -155,9 +120,6 @@ input, select {
 .scenarios { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
 .option.small { padding: 8px 10px; }
 .option.small .option-text b { font-size: 15px; }
-.theme-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
-.theme-option { align-items: center; }
-.theme-swatch { flex: none; width: 64px; height: 50px; border-radius: 8px; }
 .learn-theme { display: flex; flex-direction: column; gap: 8px; }
 .learn-theme h2 { margin: 0; font-size: 18px; }
 .preview-box { margin: 4px 0 0; background: var(--sea); border: 2px solid var(--ink); border-radius: 14px; padding: 8px; }
@@ -292,6 +254,7 @@ html:has(.game), body:has(.game) { overscroll-behavior: none; }
   position: fixed; z-index: 40; display: grid; gap: 10px; padding: 12px 14px; border: 2px solid var(--ink); border-radius: 12px;
   background: var(--paper-hi); color: var(--ink); box-shadow: var(--shadow);
 }
+.vol-rows { display: contents; }
 .vol-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 40px; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
 /* Not a text field: drop the field padding and border, or the thumb sits off its value. */
 .vol-row input[type='range'] { width: 100%; min-height: 28px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; accent-color: var(--ink); cursor: pointer; }
@@ -526,8 +489,6 @@ button.res-card.goldcard { background: #fbe7a6; }
 
 /* ---------------------------------------------------------------- tutorials */
 
-.learn-cta { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding-top: 12px; border-top: 2px dashed var(--paper-sunk); }
-.learn-cta small { color: var(--ink-soft); font-size: 13px; }
 
 .learn { max-width: 860px; margin: 0 auto; padding: 18px 16px 48px; display: flex; flex-direction: column; gap: 18px; }
 .learn-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -831,7 +792,7 @@ button.gcard { cursor: pointer; }
 
 /* ---------------------------------------------------------------- phones: shared */
 
-.drawer-btn, .strip, .lobby-sticky { display: none; }
+.drawer-btn, .strip { display: none; }
 
 .game:is(.layout-tall, .layout-wide) {
   gap: 6px;
@@ -1143,29 +1104,8 @@ body:has(.layout-tall .coach) .modal { max-height: calc(100dvh - 30dvh - 18px); 
   body:has(.layout-wide .coach) .modal { width: min(560px, 56vw); margin-right: auto; }
 }
 
-@media (min-width: 761px) and (max-width: 960px) {
-  .home { grid-template-columns: minmax(0, 480px); justify-content: center; align-content: center; gap: 12px; }
-  .home-art .islet { max-height: 34vh; margin: 0 auto; }
-}
-
 @media (max-width: 760px) {
-  .home { grid-template-columns: 1fr; padding: max(56px, calc(env(safe-area-inset-top) + 50px)) 14px 24px; gap: 10px; align-content: start; }
-  .home-art .islet { max-height: 30vh; margin: 0 auto; }
-  .home-card { padding: 20px 18px; gap: 12px; }
-  .corner { top: max(10px, env(safe-area-inset-top)); right: 10px; }
 
-  .lobby { padding: max(12px, env(safe-area-inset-top)) 10px calc(84px + env(safe-area-inset-bottom)); }
-  .lobby-head { flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  .lobby-head .wordmark { font-size: 26px; }
-  .lobby-grid { grid-template-columns: 1fr; gap: 12px; }
-  .room-code { font-size: 38px; }
-  .lobby-actions .primary.big { display: none; }
-  .lobby-sticky {
-    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; gap: 10px; align-items: center; justify-content: space-between;
-    padding: 10px 14px max(10px, env(safe-area-inset-bottom)); background: var(--paper); border-top: 2px solid var(--ink); box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.18);
-  }
-  .lobby-sticky span { font-weight: 700; }
-  .lobby-sticky button { flex: 0 1 auto; min-height: 44px; }
   .scenarios { grid-template-columns: 1fr; }
 
   .learn { padding: max(12px, env(safe-area-inset-top)) 10px 32px; gap: 14px; }
@@ -1180,25 +1120,12 @@ body:has(.layout-tall .coach) .modal { max-height: calc(100dvh - 30dvh - 18px); 
   .lesson-num { width: 26px; height: 26px; font-size: 13px; }
 }
 
-/* Phones held sideways: the picture on the left, name and buttons on the right, on the first screen. */
-@media (orientation: landscape) and (max-height: 540px) {
-  .home {
-    grid-template-columns: minmax(0, 0.9fr) minmax(300px, 420px); align-items: center; align-content: center; gap: 16px;
-    padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
-  }
-  .home-art .islet { max-height: 62vh; margin: 0 auto; }
-  .home-card { padding: 16px 18px; gap: 10px; }
-  .home-card .wordmark { font-size: min(44px, 12cqi); }
-  .home-card .tagline { display: none; }
-  .corner { top: auto; bottom: max(10px, env(safe-area-inset-bottom)); left: max(10px, env(safe-area-inset-left)); right: auto; }
-}
-
 /* No double-tap zoom when tapping + or − quickly. */
 button { touch-action: manipulation; }
 
 @media (pointer: coarse) {
   button, select { min-height: 44px; }
-  button.mini, .stepper button, .swatch, .zoom button { min-height: 0; }
+  button.mini, .stepper button, .zoom button { min-height: 0; }
   button.mini { min-height: 36px; }
   * { -webkit-tap-highlight-color: transparent; }
   /* Small buttons get a fingertip-sized hit area (44 px or more) without looking any bigger. */
@@ -1209,8 +1136,6 @@ button { touch-action: manipulation; }
   .stepper { gap: 4px; }
   .stepper button { width: 34px; height: 34px; font-size: 19px; }
   :root[data-theme] .player-head .kick-btn { width: 34px; height: 34px; }
-  .swatch { width: 40px; height: 40px; }
-  .swatches { gap: 10px; }
   /* A long press shows a tooltip: no text selection or callout menu on the way. */
   .game { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .game :is(input, textarea) { -webkit-user-select: text; user-select: text; }

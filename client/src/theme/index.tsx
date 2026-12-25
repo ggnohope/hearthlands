@@ -5,18 +5,26 @@
  *   2. import it below and add it to THEMES.
  *
  * The look is part of a table's settings: the host picks it in the lobby (a learner picks it in the
- * lesson menu) and everyone at that table sees it until the game ends. Outside a table the first
- * entry is used. The browser remembers the last pick only to pre-select it next time.
+ * lesson menu) and everyone at that table sees it until the game ends. The browser remembers the last
+ * pick only to pre-select it next time.
+ *
+ * Diorama is the 3D table; the others are 2D. Pages outside a game always wear Diorama's interface. At a
+ * table, a device that cannot show 3D gets the default 2D look instead (see playable).
  */
 import { useSyncExternalStore } from 'react';
 import type { Theme } from './types';
+import { canShow3D } from '../board3d/quality';
+import diorama from './diorama';
 import fantasy from './fantasy';
 import flat from './flat';
 import './flat/theme.css';
 import './fantasy/theme.css';
+import './diorama/theme.css';
 
-export const THEMES: Theme[] = [fantasy, flat];
-export const DEFAULT_THEME = THEMES[0];
+export const DIORAMA = diorama;
+export const THEMES: Theme[] = [diorama, fantasy, flat];
+/** Tables that never chose a look (made before there was a choice), and the stand-in where 3D cannot be shown. */
+export const DEFAULT_THEME = fantasy;
 
 const KEY = 'hl.theme';
 const listeners = new Set<() => void>();
@@ -33,12 +41,19 @@ export function resolveTheme(id: string | null | undefined): Theme {
   return THEMES.find((x) => x.id === id) ?? DEFAULT_THEME;
 }
 
-let current = DEFAULT_THEME;
+/** The look a table is played in on this device: the chosen one, or the default 2D look where 3D cannot be shown. */
+export function playable(id: string | null | undefined): Theme {
+  const th = resolveTheme(id);
+  return th.dim === '3d' && !canShow3D() ? DEFAULT_THEME : th;
+}
+
+let current = DIORAMA;
 let preferred = (() => {
+  const first = canShow3D() ? DIORAMA : DEFAULT_THEME;
   try {
-    return resolveTheme(localStorage.getItem(KEY));
+    return THEMES.find((x) => x.id === localStorage.getItem(KEY)) ?? first;
   } catch {
-    return DEFAULT_THEME; // private mode
+    return first; // private mode
   }
 })();
 

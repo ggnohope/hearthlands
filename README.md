@@ -2,14 +2,16 @@
 
 A village-building island game you play online with friends in the browser (2–6 players). The rules
 follow the classic Catan-style base game and its expansions; the name and all artwork are original.
-There are two looks, which the host picks for the whole table in the lobby: **Fantasy** (default: a
+The host picks one of three looks for the whole table in the lobby, before the game starts: **Diorama**
+(default: the table in 3D, a hand-painted wooden island you can turn and zoom), or in 2D **Fantasy** (a
 warm storybook with inked lines and a little humour) and **Flat** (cozy flat illustration). A
 **How to play** mode teaches every mode through ready-made situations, and a **Game rules** book
 documents every mode in full.
 
 - **Backend:** Java 21 + Spring Boot (WebSocket, Jackson), built with Maven. The server owns all game
   rules, so clients cannot cheat.
-- **Frontend:** React + TypeScript + Vite, the board drawn in SVG, in Vietnamese and English.
+- **Frontend:** React + TypeScript + Vite, the board drawn in SVG (2D) or with the project's own small WebGL2
+  renderer (3D, no 3D library), in Vietnamese and English.
 
 ## Quick start (only JDK 21+ needed)
 
@@ -96,8 +98,11 @@ Tests, with `./mvnw test` in `server/`:
 
 Client side: `npm run typecheck`.
 
-Browser check of the whole interface (desktop, phone portrait and phone landscape, both looks):
+Browser check of the whole interface (desktop, phone portrait and phone landscape, every look):
 `node scripts/ui-check.mjs` with the server and the dev client running (see the script header).
+
+The 3D look's cards, buttons and still pictures are rendered from the board's own models. After changing a
+model in `client/src/board3d/models`, redraw them with `node scripts/render-sprites.mjs` (dev client running).
 
 Every tile, piece, icon, card and building of the current look on one page: open `/?gallery`.
 
@@ -133,6 +138,10 @@ code, which is the source of truth for every count and edge case.
 
 ## Looks (themes)
 
+**Diorama** is the 3D table: `client/src/board3d` draws it, and its theme (`client/src/theme/diorama`) brings the
+palette, the painted cards and pieces for buttons, and the interface around the board. How it is built, how
+it keeps up on slower devices and what happens without WebGL is in [docs/3d-mode.md](docs/3d-mode.md).
+
 Each look is a folder in `client/src/theme/`:
 
 - `index.tsx` exports a `Theme` object (see `theme/types.ts`): palette, tiles (several variants per
@@ -141,8 +150,8 @@ Each look is a folder in `client/src/theme/`:
 - Card art, improvement-track glyphs and city buildings are shared by every look
   (`client/src/theme/cards.tsx`) and coloured from the look's variables.
 
-To add a third look: copy `theme/flat` to `theme/<id>`, redraw what you want to change, and add one line to
-`THEMES` in `theme/index.tsx`. The rest of the game only draws through `theme/art.tsx`, so nothing else
+To add another 2D look: copy `theme/flat` to `theme/<id>`, redraw what you want to change, and add one line to
+`THEMES` in `theme/index.tsx` (and a picture of it to `theme/LookChooser.tsx`). The rest of the game only draws through `theme/art.tsx`, so nothing else
 needs to change.
 
 The look is a table option (`settings.theme`), not a per-player one:
@@ -150,8 +159,10 @@ The look is a table option (`settings.theme`), not a per-player one:
 - The host picks it in the lobby; everyone in the room sees the change at once, guests can only look.
 - Once the game starts, the look stays until the end, even when someone reloads or rejoins.
 - Tutorials: the learner picks at the top of the tutorial menu, for the lesson about to be played.
-- The home page always uses the default look (the first entry in `THEMES`). The browser only remembers
-  your last pick to preselect it when you open a new room or the tutorials.
+- 3D is preselected. The browser remembers your last pick only to preselect it when you open a new room or
+  the tutorials.
+- A device that cannot show 3D enters a 3D table in the 2D Fantasy look; nobody else at the table notices.
+- The pages outside a game (home, lobby, tutorials, rules) always wear the 3D look's interface.
 
 ## At the table
 

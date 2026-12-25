@@ -1,0 +1,538 @@
+/* Diorama: the 3D table. Sea-dark panels tell you things, paper is for things you press, and the one
+   marigold button is the next step. The board fills the window; everything here floats on it. */
+:root[data-theme='diorama'] {
+  --page: #123e47;
+  --page-deep: #0e343d;
+  --page-art: radial-gradient(120% 90% at 50% 40%, #1b5560 0%, #123e47 55%, #0c2d35 100%);
+  --paper: #fbf1dc;
+  --paper-2: #ead9b4;
+  --paper-hi: #fffaf0;
+  --piece-halo: #fff8e8;
+  --paper-warm: #ffe9b8;
+  --paper-sunk: #dccba4;
+  --field: #fffaf0;
+  --ink: #3a2618;
+  --on-page: #f8ecd2;
+  --ink-soft: #6b4c38;
+  --accent: #f4aa35;
+  --accent-hover: #f8bb58;
+  --accent-deep: #b86d10;
+  --ok: #2f7a45;
+  --warn: #a8321f;
+  --warn-soft: #ffc9b8;
+  --shadow: 0 10px 22px rgba(5, 26, 32, 0.34);
+  --shadow-sm: 0 3px 0 #c9b48a;
+  --shadow-lg: 0 4px 0 #c9b48a, 0 22px 44px rgba(5, 26, 32, 0.5);
+  --overlay: rgba(8, 30, 37, 0.45);
+  --sea: #1f6874;
+  --sea-ink: #e8f4f2;
+  --land: #8dbd50;
+  --barb-passed: #a99ab8;
+  --display: 'Fraunces Variable', 'Fraunces', Georgia, serif;
+  --body: 'Alegreya Sans', 'Be Vietnam Pro', system-ui, sans-serif;
+  --display-weight: 800;
+  /* This look's own: the information panels, their text, and the edge under things that can be pressed. */
+  --glass: rgba(14, 52, 61, 0.94);
+  --glass-2: rgba(248, 236, 210, 0.12);
+  --cream: #f8ecd2;
+  --cream-soft: #c9e0db;
+  --edge: #c9b48a;
+}
+
+:root[data-theme='diorama'] body { font-size: 16px; background-attachment: fixed; }
+/* Alegreya Sans has a small x-height; match it to the rest of the interface. */
+:root[data-theme='diorama'] * { font-size-adjust: 0.52; }
+:root[data-theme='diorama'] :is(h1, h2, h3, h4, .wordmark, .room-code, .dice-sum, .offer-title) { font-variation-settings: 'SOFT' 100, 'WONK' 1; }
+
+/* ---- paper: things to press and things to read closely */
+:root[data-theme='diorama'] button {
+  font-weight: 700; font-size: 16px; border: 0; border-radius: 13px; background: var(--paper); padding: 11px 16px;
+  box-shadow: 0 2px 0 var(--edge), 0 6px 14px rgba(5, 26, 32, 0.18);
+}
+/* Under the pointer a button brightens and keeps its own colour, whatever that is. */
+:root[data-theme='diorama'] button:hover:not(:disabled) { transform: none; }
+@media (hover: hover) { :root[data-theme='diorama'] button:hover:not(:disabled) { filter: brightness(1.05); } }
+:root[data-theme='diorama'] button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 0 0 var(--edge); }
+:root[data-theme='diorama'] button:disabled { opacity: 1; background: #d9cfb8; color: #6d5d49; box-shadow: none; }
+:root[data-theme='diorama'] button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 7px #fff8e8; }
+:root[data-theme='diorama'] button.primary:not(:disabled) { background: var(--accent); color: #3a2005; box-shadow: 0 3px 0 var(--accent-deep), 0 8px 18px rgba(5, 26, 32, 0.22); }
+:root[data-theme='diorama'] button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+:root[data-theme='diorama'] button.big { font-size: 18px; font-weight: 800; min-height: 52px; }
+:root[data-theme='diorama'] button.mini { font-size: 14px; padding: 7px 11px; border-radius: 10px; box-shadow: 0 1px 0 var(--edge); background: var(--paper-2); }
+:root[data-theme='diorama'] :is(.panel, .modal) { border: 0; color: var(--ink); }
+:root[data-theme='diorama'] .panel { box-shadow: 0 2px 0 var(--edge), var(--shadow); }
+:root[data-theme='diorama'] .modal { box-shadow: var(--shadow-lg); border-radius: 22px; }
+:root[data-theme='diorama'] :is(input:not([type='checkbox'], [type='radio'], [type='range']), select) { border: 2px solid #b89a63; }
+:root[data-theme='diorama'] :is(input, select):focus-visible { border-color: var(--ink); outline: 3px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 1px; }
+:root[data-theme='diorama'] .seg { border: 0; border-radius: 13px; background: var(--paper-2); box-shadow: none; padding: 4px; gap: 4px; overflow: visible; }
+:root[data-theme='diorama'] .seg button { border: 0; border-radius: 10px; box-shadow: none; background: transparent; padding: 8px 12px; min-height: 36px; }
+:root[data-theme='diorama'] .seg button[aria-pressed='true'] { background: var(--ink); color: #fff6e2; }
+:root[data-theme='diorama'] .seg button:active:not(:disabled) { transform: none; }
+:root[data-theme='diorama'] .tabs button { background: transparent; box-shadow: none; padding: 9px 13px; }
+:root[data-theme='diorama'] .tabs button[aria-selected='true'] { background: var(--ink); color: #fff6e2; }
+:root[data-theme='diorama'] .icon-btn { width: 46px; height: 46px; padding: 0; justify-content: center; border-radius: 14px; position: relative; color: var(--ink); }
+:root[data-theme='diorama'] .icon-btn > span:not(.unread) { display: none; }
+:root[data-theme='diorama'] .icon-btn svg { width: 24px; height: 24px; }
+:root[data-theme='diorama'] .icon-btn[aria-pressed='true'] { background: var(--ink); color: #fff6e2; box-shadow: none; }
+:root[data-theme='diorama'] .icon-btn .unread { position: absolute; top: -5px; right: -5px; min-width: 20px; padding: 3px 5px; font-weight: 700; font-size: 12px; line-height: 1.1; text-align: center; }
+:root[data-theme='diorama'] :is(.tip, .toast) { background: #2a1c12; color: #fff6e2; }
+:root[data-theme='diorama'] .tip { font-size: 14px; border-radius: 12px; padding: 10px 13px; }
+:root[data-theme='diorama'] .tip b { font-size: 15px; }
+:root[data-theme='diorama'] .vol-pop { border: 0; border-radius: 16px; padding: 14px 16px; box-shadow: var(--shadow-lg); }
+:root[data-theme='diorama'] .vol-row { font-size: 15px; grid-template-columns: 96px minmax(0, 1fr) 42px; }
+:root[data-theme='diorama'] .vol-row button { justify-content: center; min-height: 34px; padding: 6px 8px; font-size: 15px; background: var(--paper-2); box-shadow: none; }
+:root[data-theme='diorama'] .vol-row button[aria-pressed='true'] { background: var(--ink); color: #fff6e2; }
+.vol-gfx { display: grid; gap: 6px; font-size: 15px; font-weight: 600; padding-top: 10px; border-top: 1px solid var(--paper-sunk); }
+:root[data-theme='diorama'] .vol-gfx .seg button { flex: 1; padding: 8px 6px; font-size: 14px; }
+.vol-gfx .seg { display: flex; }
+
+/* ---- trading: beside the board on a big screen, so the table stays in view */
+.modal.trade { position: relative; }
+:root[data-theme='diorama'] .modal.trade > .modal-actions { position: absolute; top: 16px; right: 16px; }
+:root[data-theme='diorama'] .modal .picker { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
+:root[data-theme='diorama'] .modal .picker:has(> :nth-child(6)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+:root[data-theme='diorama'] .modal .pick-col { position: relative; min-width: 0; padding: 8px 4px; gap: 3px; }
+:root[data-theme='diorama'] .modal .pick-col .stepper { gap: 4px; }
+:root[data-theme='diorama'] .modal .pick-col .stepper b { position: absolute; left: 8px; top: 6px; font-size: 21px; min-width: 0; }
+:root[data-theme='diorama'] .modal .pick-col .stepper button { width: 29px; height: 32px; }
+:root[data-theme='diorama'] .modal .choices.row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+:root[data-theme='diorama'] .modal .choices.row:has(> :nth-child(6)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (min-width: 1000px) and (min-height: 541px) {
+  :root[data-theme='diorama'] .modal-back:has(.trade) { background: none; place-items: start end; padding: 78px 20px 20px; }
+  :root[data-theme='diorama'] .modal.trade { width: 420px; max-height: calc(100vh - 98px); }
+}
+
+/* ---- cards and pictures */
+:root[data-theme='diorama'] :is(.res-card, .choice, .pick-col, .hand-row-item, .bag-item, .fly) { border: 0; }
+:root[data-theme='diorama'] .choice { background: var(--cc, var(--paper-hi)); box-shadow: 0 2px 0 rgba(58, 38, 24, 0.22); font-size: 15px; }
+:root[data-theme='diorama'] .choice:disabled { background: color-mix(in srgb, var(--cc, #d9cfb8) 35%, #d9cfb8); opacity: 0.62; }
+:root[data-theme='diorama'] .choice.on { outline: 4px solid var(--accent-deep); outline-offset: 0; }
+:root[data-theme='diorama'] .choice small { font-size: 14px; }
+:root[data-theme='diorama'] .choice .res-icon { width: 44px; height: 44px; }
+:root[data-theme='diorama'] .pick-col { border-radius: 14px; padding: 10px 8px; }
+:root[data-theme='diorama'] .pick-col .res-icon { width: 40px; height: 40px; }
+:root[data-theme='diorama'] .pick-col small { font-size: 14px; }
+:root[data-theme='diorama'] .stepper button { width: 34px; height: 34px; background: rgba(255, 250, 240, 0.75); box-shadow: none; padding: 0; }
+:root[data-theme='diorama'] .stepper button:disabled { background: rgba(255, 250, 240, 0.3); }
+:root[data-theme='diorama'] .hand-row { border: 0; background: var(--paper-2); }
+:root[data-theme='diorama'] .hand-row-item .res-icon { width: 26px; height: 26px; }
+:root[data-theme='diorama'] .hand-row-item b { font-size: 16px; }
+:root[data-theme='diorama'] .hand-row-item em { border: 0; font-size: 12px; box-shadow: 0 1px 4px rgba(58, 38, 24, 0.4); }
+:root[data-theme='diorama'] .bag-item { font-size: 15px; padding: 3px 8px 3px 4px; }
+:root[data-theme='diorama'] .bag-item .res-icon { width: 26px; height: 26px; }
+:root[data-theme='diorama'] .fly { width: 48px; height: 60px; border-radius: 10px; box-shadow: 0 0 0 3px #fff6d8, 0 14px 20px rgba(4, 22, 28, 0.45); }
+:root[data-theme='diorama'] .fly .res-icon { width: 38px; height: 38px; }
+:root[data-theme='diorama'] .gcard { border: 0; box-shadow: 0 2px 0 rgba(58, 38, 24, 0.25); border-radius: 14px; }
+:root[data-theme='diorama'] .gcard::before { border: 0; }
+:root[data-theme='diorama'] .gcard-text small { font-size: 13px; }
+:root[data-theme='diorama'] .gcard.full .gcard-text small { font-size: 14px; }
+:root[data-theme='diorama'] .cost-icons { border: 0; }
+:root[data-theme='diorama'] .cost-icons .res-icon { width: 22px; height: 22px; }
+:root[data-theme='diorama'] .cost-icon b { font-size: 14px; }
+:root[data-theme='diorama'] .badge { border: 0; border-radius: 8px; background: #ffd98a; color: #4a2a08; font-size: 14px; font-weight: 800; padding: 2px 9px; }
+:root[data-theme='diorama'] .badge.muted { background: rgba(248, 236, 210, 0.22); color: inherit; }
+:root[data-theme='diorama'] .tag { border: 0; font-size: 13px; }
+:root[data-theme='diorama'] .final li { border-left: 0; }
+.crest { display: block; flex: none; }
+
+/* ---------------------------------------------------------------- the game: panels float on the picture */
+
+.game.d3 { position: relative; }
+.game.d3 > :is(.topbar, .strip, .left, .side, .dock, .grip, .tray, .recent-log-room) { position: relative; z-index: 2; }
+.game.d3.drawer-open :is(.tray3, .zoom, .float-left) { visibility: hidden; }
+.game.d3 > .table > :not(.board-wrap) { z-index: 3; }
+/* The gaps between panels belong to the board: drag and scroll there too. */
+.game.d3 :is(.table, .topbar, .side, .left, .dock) { pointer-events: none; }
+.game.d3 :is(.table > :not(.board-wrap), .topbar > *, .side > *, .side .slot > *, .left > *, .left .slot > *, .dock > *) { pointer-events: auto; }
+.game.d3 :is(.hand, .actions) { pointer-events: none; }
+.game.d3 :is(.hand, .actions) > * { pointer-events: auto; }
+
+/* ---- plaques */
+.game.d3 .plaques { background: none; box-shadow: none; padding: 0; gap: 8px; overflow: visible; max-height: none; }
+.game.d3 .plaque {
+  border: 0; border-radius: 15px; padding: 10px 14px; background: var(--glass); color: var(--cream); display: flex; flex-direction: column; gap: 6px;
+  box-shadow: 0 8px 20px rgba(5, 26, 32, 0.28); transition: background-color 0.35s ease;
+}
+.game.d3 .plaque.lit { background: var(--pc); color: #fff6e2; border-radius: 17px; padding: 13px 14px; gap: 8px; box-shadow: 0 2px 0 color-mix(in srgb, var(--pc) 60%, #000), 0 12px 26px rgba(5, 26, 32, 0.38); }
+.game.d3 .player-head { gap: 10px; }
+.game.d3 .pname { font-size: 17px; font-weight: 800; }
+.game.d3 .plaque.lit .pname { font-size: 19px; }
+.game.d3 .pyou { color: inherit; opacity: 0.85; font-size: 15px; margin-left: -5px; }
+.game.d3 .vp b { font-size: 24px; }
+.game.d3 .vp small { color: inherit; opacity: 0.85; font-size: 14px; }
+.game.d3 .plaque.lit .vp b { font-size: 32px; line-height: 1; }
+.game.d3 .plaque.lit .vp small { font-size: 17px; }
+.game.d3 .stats { margin: 0; gap: 3px 9px; font-size: 15px; color: var(--cream-soft); justify-content: flex-start; }
+.game.d3 .plaque.lit .stats { color: #fff6e2; font-weight: 700; }
+.game.d3 .stat { padding: 0; border: 0; background: none; font-variant-numeric: tabular-nums; }
+.game.d3 .stat.over { background: #ffc9b8; color: #7c1f10; border-radius: 6px; padding: 0 5px; margin-left: -5px; font-weight: 800; }
+.game.d3 .badges { margin: 0; }
+.game.d3 .offline { font-size: 13px; color: #ffc9b8; font-weight: 700; }
+.game.d3 .plaque .thinking { color: #ffd98a; }
+:root[data-theme='diorama'] .game.d3 .kick-btn { background: rgba(248, 236, 210, 0.16); color: inherit; box-shadow: none; border-radius: 9px; opacity: 0; display: grid; place-items: center; }
+.game.d3 .plaque:is(:hover, :focus-within) .kick-btn, .game.d3 .plaque:has(.offline) .kick-btn { opacity: 1; }
+@media (hover: none) { :root[data-theme='diorama'] .game.d3 .kick-btn { opacity: 1; } }
+.game.d3 .plaque-say .status {
+  background: none !important; box-shadow: none; border: 0; padding: 0; text-align: left; font: 700 17px/1.22 var(--body); color: #fff6e2; border-radius: 0; text-wrap: pretty;
+}
+.game.d3 .plaque-say .countdown { display: block; margin: 3px 0 0; font-size: 15px; color: #ffe3ad; }
+.game.d3 .plaque-say .status-btn { margin: 7px 0 0; display: flex; }
+.game.d3 .tracks { margin: 0; gap: 5px 10px; }
+.game.d3 .tbadge { border: 0; border-radius: 7px; background: color-mix(in srgb, var(--tc) 55%, #fff6e2); color: var(--ink); padding: 1px 7px 1px 4px; gap: 4px; }
+.game.d3 .tbadge b { font-size: 14px; }
+.game.d3 .tbadge.zero { background: rgba(248, 236, 210, 0.3); color: inherit; }
+/* Five or six players, or Cities & Knights: a line more on every plaque, so each line gets a little tighter. */
+.game.d3 .dense { gap: 7px; }
+.game.d3 .dense .plaque { padding: 7px 14px 8px; gap: 4px; }
+.game.d3 .dense .plaque.lit { padding: 11px 14px; gap: 6px; }
+.game.d3 .dense .badge { font-size: 13.5px; padding: 1px 8px; }
+.pips { display: inline-flex; gap: 3px; }
+.pips i { width: 9px; height: 7px; border-radius: 2px; background: rgba(248, 236, 210, 0.22); }
+.pips i.on { background: color-mix(in srgb, var(--tc) 62%, #fff); }
+
+/* ---- the other panels */
+.game.d3 :is(.barb, .impr, .note, .log-brief) { background: var(--glass); color: var(--cream); border-radius: 15px; padding: 12px 14px; box-shadow: 0 8px 20px rgba(5, 26, 32, 0.28); }
+.game.d3 :is(.barb, .impr) h3 { font: 800 17px/1.2 var(--body); font-variation-settings: normal; margin: 0; }
+.game.d3 .barb { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 16px; }
+.game.d3 .barb .hint { color: var(--cream-soft); font-size: 14px; }
+.game.d3 .barb-track { width: 100%; gap: 4px; }
+.game.d3 .barb-track span { height: 7px; border-radius: 3px; background: rgba(248, 236, 210, 0.2); }
+.game.d3 .barb-track span.passed { background: #ff9c7d; }
+.verdict { border-radius: 8px; padding: 2px 9px; font-size: 14px; font-weight: 800; }
+.verdict.warn { background: #ffc9b8; color: #7c1f10; }
+.verdict.ok { background: #cfe8b8; color: #21431a; }
+.game.d3 .impr { display: flex; flex-direction: column; gap: 6px; }
+.game.d3 .impr-track { padding: 0; border: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.game.d3 .impr-name { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.game.d3 .impr-name b { font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 6px; line-height: 1.1; }
+.game.d3 .impr-name small { font-size: 13px; line-height: 1.1; color: var(--cream-soft); }
+.game.d3 .impr-name .pips i { width: 17px; height: 8px; border-radius: 3px; }
+.game.d3 .metro-dot { width: auto; height: auto; border: 0; }
+.game.d3 .impr-up { display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: 62px; height: 40px; min-height: 0; padding: 0; font-weight: 800; }
+:root[data-theme='diorama'] .game.d3 .impr-up:disabled { background: rgba(248, 236, 210, 0.62); color: #2c3b3e; }
+.game.d3 .impr-max { background: rgba(248, 236, 210, 0.14); color: var(--cream); font-size: 14px; }
+.game.d3 .note p { font-size: 15px; }
+:root[data-theme='diorama'] .game.d3 .log-brief {
+  display: flex; flex-direction: column; align-items: stretch; gap: 5px; text-align: left; font: 500 15px/1.25 var(--body); background: rgba(14, 52, 61, 0.82); color: var(--cream); flex: none; padding: 11px 14px;
+}
+:root[data-theme='diorama'] .game.d3 .log-brief:hover { background: var(--glass); }
+.log-brief .me { color: #ffd98a; font-weight: 700; }
+.log-brief .said { border-top: 1px solid rgba(248, 236, 210, 0.2); padding-top: 5px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.game.d3 .logchat { background: var(--glass); color: var(--cream); border-radius: 17px; padding: 10px 12px 12px; }
+:root[data-theme='diorama'] .game.d3 .logchat .tabs button { color: var(--cream); }
+:root[data-theme='diorama'] .game.d3 .logchat .tabs button[aria-selected='true'] { background: var(--paper); color: var(--ink); }
+.game.d3 .logchat .entry { font-size: 15px; line-height: 1.3; border-left-width: 4px; border-radius: 2px; }
+
+/* ---- dice tray (the dice themselves are part of the 3D picture) */
+.tray3 { position: relative; flex: none; display: flex; align-items: center; gap: 10px; color: var(--cream); }
+.tray3-box { display: block; width: 146px; height: 118px; }
+.tray3 .dice-sum { min-width: 46px; margin: 0; font-size: 46px; text-shadow: 0 2px 10px rgba(4, 22, 28, 0.6); }
+.tray3 .event-note { position: absolute; left: 0; bottom: calc(100% + 8px); margin: 0; width: max-content; max-width: 260px; padding: 7px 12px; border-radius: 12px; background: var(--glass); color: var(--cream); font-size: 14.5px; line-height: 1.25; }
+
+/* ---- hand */
+.game.d3 :is(.hand, .actions) { background: none; box-shadow: none; padding: 0; }
+.game.d3 .res-card { border-radius: 13px; justify-content: flex-end; padding: 0 2px; position: relative; box-shadow: 0 10px 20px rgba(5, 26, 32, 0.35); --pile: rgba(58, 38, 24, 0.28); }
+.game.d3 .res-card::before, .game.d3 .res-card::after { content: none; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: inherit; filter: brightness(0.84); }
+.game.d3 .res-card[data-n='2']::before, .game.d3 .res-card[data-n='3']::before { content: ''; transform: translate(4px, -4px); }
+.game.d3 .res-card[data-n='3']::after { content: ''; transform: translate(8px, -8px); filter: brightness(0.74); z-index: -2; }
+.game.d3 .res-cards { isolation: isolate; }
+.game.d3 .res-card .res-icon { width: min(62px, 82%); height: auto; aspect-ratio: 1; margin-bottom: 1px; }
+.game.d3 .res-card b { position: absolute; left: 8px; top: 7px; margin: 0; font-size: 22px; }
+.game.d3 .res-card small { font-size: 15px; font-weight: 800; margin-bottom: 9px; line-height: 1.1; }
+.game.d3 .res-card.empty { opacity: 1; background: #8f9db0 !important; color: #1d2a33; box-shadow: 0 6px 14px rgba(5, 26, 32, 0.25); }
+.game.d3 .res-card.empty .res-icon { opacity: 0.55; }
+.game.d3 button.res-card.goldcard { background: #f2c96a; }
+.game.d3 button.res-card.fish { background: #b9dfe4; }
+.game.d3 button.res-card:disabled { color: var(--ink); filter: saturate(0.7); }
+:root[data-theme='diorama'] .hcard {
+  position: relative; flex: none; width: 80px; height: 118px; padding: 0 4px 9px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 5px;
+  background: var(--cb); color: #fff6e2; border-radius: 13px; box-shadow: 0 2px 0 var(--ce), 0 10px 20px rgba(5, 26, 32, 0.35);
+}
+:root[data-theme='diorama'] .hcard:hover:not(:disabled) { background: color-mix(in srgb, var(--cb) 88%, #fff); transform: translateY(-6px); }
+:root[data-theme='diorama'] .hcard:disabled { background: color-mix(in srgb, var(--cb) 58%, #4d5c66); color: #f3e8d2; }
+.hcard img { width: 100%; min-height: 0; flex: 1 1 0; object-fit: contain; margin-top: 8px; }
+.hcard-art { flex: 1 1 0; min-height: 0; width: 100%; display: grid; place-items: center; }
+.hcard-art .card-art { width: 52px; height: 52px; padding: 5px; border-radius: 50%; background: #fff6e2; }
+.hcard:disabled :is(img, .hcard-art) { opacity: 0.62; }
+.hcard b { font-size: 14.5px; font-weight: 800; line-height: 1.05; text-align: center; text-wrap: balance; }
+.hcard em { position: absolute; top: 6px; right: 6px; padding: 2px 6px; border-radius: 7px; background: #ffd98a; color: #4a2a08; font: 800 13px/1.1 var(--body); font-style: normal; }
+.game.d3 .play-cards { gap: 0; overflow: visible; padding: 0; }
+.hslot { position: relative; flex: 0 1 88px; min-width: 22px; height: var(--card-h); }
+.hslot:last-of-type { flex: none; width: 80px; }
+.hslot > .hcard { position: absolute; left: 0; top: 0; }
+.hslot:hover, .hslot:focus-within { z-index: 2; }
+.game.d3 .card-slot { width: 80px; min-height: 0; border-color: rgba(248, 236, 210, 0.7); border-radius: 13px; }
+
+/* ---- building and the turn */
+.game.d3 .build { min-width: 0; background: var(--paper); border-radius: 14px; }
+.game.d3 .build .build-pic { display: block; object-fit: contain; }
+.game.d3 .build.active { background: #ffe9b8; box-shadow: 0 0 0 4px var(--accent), 0 10px 20px rgba(5, 26, 32, 0.35); }
+:root[data-theme='diorama'] .game.d3 .build:disabled { background: #d9cfb8; color: #4c3b2c; box-shadow: 0 6px 14px rgba(5, 26, 32, 0.25); }
+.game.d3 .build:disabled .build-pic { opacity: 0.55; }
+.game.d3 .build:disabled .cost { opacity: 0.6; }
+.game.d3 .build-label { font-weight: 800; }
+.game.d3 .lack { display: inline-flex; align-items: center; gap: 3px; color: #92281e; font-weight: 700; white-space: nowrap; }
+.game.d3 .cost em { font-size: 15px; }
+@container build (max-width: 66px) { .game.d3 .lack-word { display: none; } }
+
+/* ---- asks and offers over the board */
+.game.d3 .context { border-radius: 18px; padding: 13px 14px; }
+.game.d3 .context p { font-size: 17px; }
+.game.d3 .context-actions button { min-height: 46px; background: var(--paper-2); box-shadow: 0 2px 0 var(--edge); }
+.game.d3 .context-actions button:disabled { opacity: 0.6; }
+.game.d3 .rp-option { background: var(--paper-2); }
+.game.d3 .rp-option b { font-size: 18px; }
+.game.d3 .rp-option small { font-size: 14px; }
+.game.d3 .offers { padding: 0; }
+.game.d3 .offer { border-left: 0; border-radius: 18px; padding: 14px 16px; box-shadow: inset 7px 0 0 var(--pc), 0 2px 0 var(--edge), var(--shadow); padding-left: 21px; }
+.game.d3 .offer.muted { opacity: 0.9; }
+.game.d3 .offer-title { font-size: 18px; }
+.game.d3 :is(.offer-body small, .resp-note) { font-size: 14px; }
+.game.d3 .offer-timer-bar { border: 0; background: var(--paper-2); }
+.game.d3 .fx-notice { border: 0; border-radius: 14px; font-size: 16px; }
+.game.d3 .zoom { gap: 0; border-radius: 14px; background: var(--paper); box-shadow: 0 2px 0 var(--edge), 0 8px 18px rgba(5, 26, 32, 0.3); }
+:root[data-theme='diorama'] .game.d3 .zoom button { width: 46px; height: 46px; background: none; box-shadow: none; color: var(--ink); padding: 0; }
+:root[data-theme='diorama'] .game.d3 .zoom button:hover { background: rgba(58, 38, 24, 0.08); }
+
+/* ---------------------------------------------------------------- big screens */
+
+.game.d3.layout-desk {
+  --left-w: clamp(212px, 16.4vw, 300px); --side-w: 208px; --card-h: 118px;
+  grid-template-columns: var(--left-w) minmax(0, 1fr) var(--side-w); grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px 16px; padding: 20px;
+}
+.game.d3.layout-desk.tutorial { --side-w: clamp(300px, 24vw, 380px); }
+.game.d3.layout-desk .topbar { grid-area: 1 / 3; justify-self: end; gap: 8px; }
+.game.d3.layout-desk.editing .topbar { grid-area: 1 / 1 / 2 / 4; }
+.game.d3.layout-desk .left { grid-area: 1 / 1 / 3 / 2; padding: 0; gap: 8px; overflow: visible auto; scrollbar-width: none; margin: -8px; padding: 8px; }
+.game.d3.layout-desk .left::-webkit-scrollbar { display: none; }
+.game.d3.layout-desk .left { mask-image: linear-gradient(#000 calc(100% - 16px), transparent); }
+.game.d3.layout-desk .table { grid-area: 1 / 2 / 3 / 3; }
+.game.d3.layout-desk:not(.has-left) .table { grid-column: 1 / 3; }
+.game.d3.layout-desk .side { grid-area: 2 / 3; gap: 8px; }
+.game.d3.layout-desk:not(.editing, .tutorial) .side { margin-bottom: 200px; }
+/* The barbarians' ship comes in past the right column: what is known about it on top, the log below, the sea between. */
+.game.d3.layout-desk .side:has(.barb) .log-brief { margin-top: auto; }
+.game.d3.layout-desk .dock { grid-area: 3 / 1 / 4 / 4; gap: 10px 18px; align-items: flex-end; flex-wrap: nowrap; }
+.game.d3.layout-desk .left > .slot > * { flex: none; }
+.game.d3.layout-desk .players { height: auto; }
+.game.d3.layout-desk .side .logchat { width: 330px; margin-left: calc(var(--side-w) - 330px); min-height: 200px; }
+.game.d3.layout-desk.tutorial .side .logchat { width: auto; margin-left: 0; }
+.game.d3.layout-desk .side:has(.logchat) { overflow: visible; }
+.game.d3.layout-desk .zoom { right: calc(-16px - var(--side-w)); bottom: 0; }
+.game.d3.layout-desk.tutorial .zoom, .game.d3.layout-desk.editing .zoom { right: 0; }
+.game.d3.layout-desk .offers { top: 0; right: 0; width: min(360px, 60%); }
+.game.d3.layout-desk .hand { flex: 1 1 auto; flex-direction: row; align-items: flex-end; gap: 16px; overflow: visible; min-width: 0; container-type: normal; }
+.game.d3.layout-desk .res-cards { grid-auto-columns: minmax(36px, 80px); gap: 8px; flex: 0 1 auto; min-width: 0; padding-right: 8px; }
+.game.d3.layout-desk .res-card { width: auto; height: var(--card-h); }
+.game.d3.layout-desk .play-cards { min-width: 88px; flex: 1 1 0; }
+.game.d3.layout-desk .hcard { height: var(--card-h); }
+.game.d3.layout-desk .actions { flex: none; flex-direction: row; align-items: stretch; gap: 12px; }
+.game.d3.layout-desk .builds { gap: 8px; flex-wrap: nowrap; }
+.game.d3.layout-desk .build { width: 88px; height: var(--card-h); padding: 0; }
+.game.d3.layout-desk .build-in { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; width: 100%; }
+.game.d3.layout-desk .build-pic { width: 64px; height: 54px; }
+.game.d3.layout-desk .build-label { font-size: 16px; margin-top: 4px; white-space: nowrap; line-height: 1.15; }
+.game.d3.layout-desk :is(.cost, .lack) { height: 24px; margin: 1px 0 7px; font-size: 14px; line-height: 24px; align-items: center; gap: 0; }
+.game.d3.layout-desk .lack { gap: 3px; }
+.game.d3.layout-desk .build .res-icon { width: 21px; height: 21px; }
+.game.d3.layout-desk .cost-item > .res-icon + .res-icon { margin-left: -9px; }
+.game.d3.layout-desk .turn-buttons { flex-direction: column; flex-wrap: nowrap; gap: 8px; width: 156px; height: var(--card-h); }
+.game.d3.layout-desk .turn-buttons:empty { display: none; }
+/* Cancel takes the place of Trade, so the dock keeps its height and the camera stays put. */
+.game.d3.layout-desk .turn-buttons:has(> [data-act='cancel']) > :is([data-tut='trade'], [data-tut='boot']) { display: none; }
+.game.d3.layout-desk .turn-buttons:has(> :nth-child(3)) { gap: 5px; }
+.game.d3.layout-desk .turn-buttons:has(> :nth-child(3)) button { font-size: 16px; }
+.game.d3.layout-desk .turn-buttons button { flex: 1 1 0; min-height: 0; font-size: 18px; font-weight: 800; padding: 0 10px; box-shadow: 0 2px 0 var(--edge), 0 10px 20px rgba(5, 26, 32, 0.35); }
+.game.d3.layout-desk .turn-buttons button.primary { flex-grow: 1.15; font-size: 19px; }
+.game.d3.layout-desk .actions > .primary.big { height: var(--card-h); min-width: 190px; font-size: 22px; }
+.game.d3.layout-desk .actions > .seg { align-self: flex-end; background: var(--paper); box-shadow: 0 2px 0 var(--edge), 0 10px 20px rgba(5, 26, 32, 0.35); }
+
+@media (max-height: 1000px) { .game.d3.layout-desk .impr-name small { display: none; } }
+
+/* Less room (a laptop, or eight kinds of cards and seven things to build): smaller cards before anything hides. */
+@media (max-width: 1500px) {
+  .game.d3.layout-desk:has(.res-card:nth-child(6)), .game.d3.layout-desk:has(.build:nth-child(5)) { --card-h: 106px; }
+  .game.d3.layout-desk .res-cards:has(> :nth-child(6)) { grid-auto-columns: minmax(36px, 60px); gap: 7px; }
+  .game.d3.layout-desk .res-cards:has(> :nth-child(6)) small { font-size: 14px; }
+  .game.d3.layout-desk .hand:has(.res-card:nth-child(6)) :is(.hcard, .hslot:last-of-type) { width: 66px; }
+  .game.d3.layout-desk .hand:has(.res-card:nth-child(6)) .hslot { flex-basis: 73px; }
+  .game.d3.layout-desk .hand:has(.res-card:nth-child(6)) .hcard b { font-size: 13.5px; }
+  .game.d3.layout-desk .builds:has(> :nth-child(5)) .build { width: 78px; }
+  .game.d3.layout-desk .builds:has(> :nth-child(5)) .build-label { font-size: 15px; }
+  .game.d3.layout-desk .builds:has(> :nth-child(5)) .build-pic { height: 46px; }
+  .game.d3.layout-desk .builds:has(> :nth-child(5)) .build .res-icon { width: 17px; height: 17px; }
+  .game.d3.layout-desk .actions:has(.build:nth-child(5)) .turn-buttons { width: 138px; }
+  .game.d3.layout-desk .actions:has(.build:nth-child(5)) .turn-buttons button { font-size: 17px; }
+  /* The tray moves up beside the camera buttons, and its room goes to the cards. */
+  .game.d3.layout-desk .dock:has(.res-card:nth-child(6)) .tray3 { position: absolute; right: 62px; bottom: calc(100% + 14px); flex-direction: column; gap: 0; }
+  .game.d3.layout-desk .dock:has(.res-card:nth-child(6)) .tray3-box { width: 132px; height: 108px; }
+  .game.d3.layout-desk .dock:has(.res-card:nth-child(6)) .dice-sum { font-size: 38px; line-height: 1; order: -1; }
+  .game.d3.layout-desk .dock:has(.res-card:nth-child(6)) .event-note { left: auto; right: 0; }
+}
+
+/* A small window: the tray always sits by the camera buttons, tiles get narrower, and names go before counts do. */
+@media (max-width: 1240px) {
+  .game.d3.layout-desk { --card-h: 100px !important; gap: 10px 12px; padding: 14px; }
+  .game.d3.layout-desk .dock .tray3 { position: absolute; right: 62px; bottom: calc(100% + 14px); flex-direction: column; gap: 0; }
+  .game.d3.layout-desk .dock .tray3-box { width: 124px; height: 101px; }
+  .game.d3.layout-desk .dock .dice-sum { font-size: 34px; line-height: 1; order: -1; }
+  .game.d3.layout-desk .dock .event-note { left: auto; right: 0; }
+  .game.d3.layout-desk .hand { gap: 10px; }
+  .game.d3.layout-desk .res-card b { left: 6px; font-size: 20px; }
+  .game.d3.layout-desk .actions { gap: 8px; }
+  .game.d3.layout-desk .builds { gap: 6px; }
+  .game.d3.layout-desk .build { width: 78px; }
+  .game.d3.layout-desk .build-pic { width: 100%; height: 42px; }
+  .game.d3.layout-desk .build-label { font-size: 15px; }
+  .game.d3.layout-desk .build .res-icon { width: 17px; height: 17px; }
+  .game.d3.layout-desk .builds:has(> :nth-child(5)) .build { width: 66px; }
+  .game.d3.layout-desk .builds:has(> :nth-child(5)) .build-label { font-size: 13px; }
+  .game.d3.layout-desk .builds:has(> :nth-child(6)) .build { width: 60px; }
+  .game.d3.layout-desk .builds:has(> :nth-child(6)) .build-label { font-size: 12px; letter-spacing: -0.02em; }
+  .game.d3.layout-desk .play-cards:has(> :nth-child(3)) { min-width: 108px; }
+  .game.d3.layout-desk .play-cards:has(> :nth-child(4)) { min-width: 130px; }
+  .game.d3.layout-desk .builds:has(> :nth-child(6)) .lack-word { display: none; }
+  .game.d3.layout-desk .turn-buttons, .game.d3.layout-desk .actions:has(.build:nth-child(5)) .turn-buttons { width: 124px; }
+  .game.d3.layout-desk .turn-buttons button, .game.d3.layout-desk .turn-buttons button.primary { font-size: 16px; padding: 0 6px; }
+  .game.d3.layout-desk .res-cards:has(> :nth-child(6)) { gap: 4px; padding-right: 4px; }
+  .game.d3.layout-desk .res-cards:has(> :nth-child(6)) small { display: none; }
+  .game.d3.layout-desk .res-cards:has(> :nth-child(6)) .res-icon { width: 94%; margin-bottom: 8px; }
+  .game.d3.layout-desk .hand:has(.res-card:nth-child(6)) :is(.hcard, .hslot:last-of-type) { width: 60px; }
+}
+/* A big one: everything a size up. */
+@media (min-width: 1680px) and (min-height: 920px) {
+  .game.d3.layout-desk { --card-h: 134px; }
+  .game.d3.layout-desk .res-cards { grid-auto-columns: minmax(36px, 92px); }
+  .game.d3.layout-desk .res-cards:has(> :nth-child(6)) { grid-auto-columns: minmax(36px, 70px); }
+  .game.d3.layout-desk .res-card .res-icon { width: min(70px, 84%); height: auto; }
+  .game.d3.layout-desk .res-card small { font-size: 16px; }
+  .game.d3.layout-desk .build { width: 98px; min-width: 0; padding: 0; }
+  .game.d3.layout-desk .build-pic { width: 74px; height: 66px; }
+  .game.d3.layout-desk .turn-buttons { width: 176px; }
+  .game.d3.layout-desk .side .logchat { font-size: 16px; }
+}
+
+/* ---------------------------------------------------------------- phones and upright tablets */
+
+.game.d3:is(.layout-tall, .layout-wide) { gap: 8px; --card-h: 74px; }
+.game.d3:is(.layout-tall, .layout-wide) .status {
+  min-height: 48px; border: 0; border-radius: 14px; padding: 6px 14px; background: var(--pc) !important; color: #fff6e2; font: 700 16px/1.15 var(--body); box-shadow: 0 8px 18px rgba(5, 26, 32, 0.28);
+}
+.game.d3:is(.layout-tall, .layout-wide) .countdown { color: #ffe3ad; font-size: 14px; }
+:root[data-theme='diorama'] .game.d3 .drawer-btn { width: 48px; height: 48px; min-width: 48px; padding: 0; border-radius: 14px; flex-direction: column; gap: 3px; }
+:root[data-theme='diorama'] .game.d3 .drawer-btn.on { background: var(--ink); color: #fff6e2; }
+:root[data-theme='diorama'] .game.d3 .drawer-btn:has(.drawer-barb) svg { height: 13px; }
+:root[data-theme='diorama'] .game.d3 .drawer-btn .unread { min-width: 20px; padding: 3px 5px; }
+:root[data-theme='diorama'] .game.d3 .pchip {
+  flex-wrap: nowrap; justify-content: flex-start; align-items: center; column-gap: 7px; min-height: 50px; padding: 4px 8px; border: 0; border-radius: 13px; background: var(--glass); color: var(--cream);
+  box-shadow: 0 6px 14px rgba(5, 26, 32, 0.24);
+}
+:root[data-theme='diorama'] .game.d3 .pchip.turn { background: var(--pc); color: #fff6e2; box-shadow: 0 6px 14px rgba(5, 26, 32, 0.24); }
+.game.d3 .pchip-col { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.game.d3 .pchip-vp { display: flex; align-items: baseline; gap: 3px; color: inherit; }
+.game.d3 .pchip-vp b { font-size: 19px; color: inherit; }
+.game.d3 .pchip-star { color: #ffd98a; }
+.game.d3 .pchip-cards { color: inherit; font-size: 14px; line-height: 1; white-space: nowrap; }
+.game.d3 .pchip-cards.over { color: #ffb9a6; }
+.game.d3 .pchip .thinking { color: #ffd98a; }
+@container pchip (max-width: 74px) { .game.d3 .pchip .crest { width: 16px; height: 16px; } }
+
+/* The tray over the corner of the board; the camera keeps two buttons (fingers zoom and turn). */
+.game.d3:is(.layout-tall, .layout-wide) .tray3 { position: absolute; left: 0; bottom: 6px; gap: 6px; pointer-events: none; }
+.game.d3:is(.layout-tall, .layout-wide) .tray3-box { width: 80px; height: 65px; }
+.game.d3:is(.layout-tall, .layout-wide) .tray3 .dice-sum { min-width: 40px; height: 38px; display: grid; place-items: center; border-radius: 11px; background: var(--glass); font-size: 24px; text-shadow: none; }
+.game.d3:is(.layout-tall, .layout-wide) .tray3 .dice-sum:empty { display: none; }
+.game.d3:is(.layout-tall, .layout-wide) .zoom { flex-direction: row; gap: 8px; background: none; box-shadow: none; right: 0; bottom: 10px; }
+.game.d3:is(.layout-tall, .layout-wide) .zoom button:nth-child(-n + 2) { display: none; }
+:root[data-theme='diorama'] .game.d3:is(.layout-tall, .layout-wide) .zoom button { background: var(--paper); border-radius: 14px; box-shadow: 0 2px 0 var(--edge), 0 8px 18px rgba(5, 26, 32, 0.3); }
+.game.d3:is(.layout-tall, .layout-wide) .b3-ask { bottom: 8px; }
+.game.d3:has(.b3-ask):is(.layout-tall, .layout-wide) :is(.zoom, .tray3) { visibility: hidden; }
+
+/* Everything in reach of the thumb sits on one sea-dark sheet. */
+.game.d3:is(.layout-tall, .layout-wide) .dock { background: var(--glass); gap: 8px; pointer-events: auto; }
+.game.d3:is(.layout-tall, .layout-wide) :is(.hand, .actions) { padding: 0; pointer-events: auto; }
+.game.d3:is(.layout-tall, .layout-wide) .res-cards { grid-auto-columns: minmax(0, 1fr); gap: 6px; overflow: visible; padding: 0; }
+.game.d3:is(.layout-tall, .layout-wide) .res-card { height: var(--card-h); min-height: 0; border-radius: 10px; padding: 0 1px; box-shadow: none; max-width: 84px; }
+.game.d3:is(.layout-tall, .layout-wide) .res-card :is(.res-icon, img) { width: min(44px, 86%); height: auto; flex: 0 1 auto; min-height: 0; margin-bottom: 1px; }
+.game.d3:is(.layout-tall, .layout-wide) .res-card b { left: 5px; top: 4px; font-size: 18px; }
+.game.d3:is(.layout-tall, .layout-wide) .res-card small { font-size: 13px; margin-bottom: 5px; }
+.game.d3:is(.layout-tall, .layout-wide) .res-card[data-n='3']::after { transform: translate(5px, -5px); }
+.game.d3:is(.layout-tall, .layout-wide) .res-card:is([data-n='2'], [data-n='3'])::before { transform: translate(3px, -3px); }
+.game.d3 .res-card.cards-tile { background: #70509a; color: #fff6e2; }
+.game.d3 .res-card.cards-tile img { object-fit: contain; }
+.game.d3 .res-card.cards-tile.ready { box-shadow: 0 0 0 3px var(--accent) !important; }
+.game.d3:is(.layout-tall, .layout-wide) .play-cards { overflow-x: auto; gap: 6px; }
+.game.d3:is(.layout-tall, .layout-wide) .hslot, .game.d3:is(.layout-tall, .layout-wide) .hslot:last-of-type { flex: none; width: 70px; height: 92px; }
+:root[data-theme='diorama'] .game.d3:is(.layout-tall, .layout-wide) .hcard { width: 70px; height: 92px; padding-bottom: 6px; }
+.game.d3:is(.layout-tall, .layout-wide) .actions { display: flex; flex-direction: column; gap: 8px; }
+.game.d3:is(.layout-tall, .layout-wide) .builds, .game.d3:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) { display: grid; grid-template-rows: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; width: 100%; }
+.game.d3:is(.layout-tall, .layout-wide) .build { height: 86px; min-height: 0; padding: 0 1px 6px; border-radius: 13px; }
+.game.d3:is(.layout-tall, .layout-wide) .build .build-in, .game.d3:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .build-in { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 1px; height: 100%; width: 100%; }
+.game.d3:is(.layout-tall, .layout-wide) .build-pic { width: 100%; height: auto; min-height: 0; flex: 0 1 44px; }
+.game.d3:is(.layout-tall, .layout-wide) .build .build-label, .game.d3:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .build-label { display: block; font-size: 14.5px; line-height: 1.1; white-space: nowrap; text-align: center; }
+.game.d3:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .build-label { font-size: 12.5px; letter-spacing: -0.01em; }
+@container actions (max-width: 420px) { .game.d3 .builds:has(> :nth-child(6)) .build .build-label { font-size: 11.5px !important; letter-spacing: -0.02em; } }
+.game.d3:is(.layout-tall, .layout-wide) .build :is(.cost, .lack), .game.d3:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .cost { height: 17px; min-height: 0; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 1px; font-size: 13.5px; line-height: 1; margin: 0; }
+.game.d3:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .lack { font-size: 12.5px; }
+.game.d3:is(.layout-tall, .layout-wide) .cost .res-icon { width: 17px; height: 17px; }
+.game.d3:is(.layout-tall, .layout-wide) .lack .res-icon { width: 17px; height: 17px; }
+.game.d3:is(.layout-tall, .layout-wide) .builds:has(> :nth-child(5)) .cost .res-icon { width: 13px; height: 13px; }
+.game.d3:is(.layout-tall, .layout-wide) .cost-n { font-size: 13px; }
+.game.d3:is(.layout-tall, .layout-wide) .turn-buttons, .game.d3:is(.layout-tall, .layout-wide) .actions:not(:has(.builds)) .turn-buttons { display: flex; flex-direction: row !important; gap: 8px; width: 100%; min-width: 0; }
+.game.d3:is(.layout-tall, .layout-wide) .turn-buttons:empty { display: none; }
+.game.d3:is(.layout-tall, .layout-wide) .turn-buttons button { flex: 1 1 0; min-height: 50px; font-size: 17px; font-weight: 800; padding: 4px 8px; }
+.game.d3:is(.layout-tall, .layout-wide) .turn-buttons button.primary { flex-grow: 1.2; }
+.game.d3:is(.layout-tall, .layout-wide) .actions > .primary.big { min-height: 54px; width: 100%; font-size: 19px; }
+.game.d3:is(.layout-tall, .layout-wide) .actions > .seg { align-self: center; }
+:root[data-theme='diorama'] .game.d3 .fold-btn { background: var(--glass); color: var(--cream); box-shadow: none; }
+.game.d3:is(.layout-tall, .layout-wide) .fold-btn { top: -31px; height: 24px; border-radius: 10px 10px 0 0; }
+.game.d3 .hand-mini { background: none; box-shadow: none; color: var(--cream); padding: 0; }
+.game.d3 .mini-res { gap: 4px 8px; }
+.game.d3 .mini-res span { font-size: 17px; }
+.game.d3 .mini-res .res-icon { width: 24px; height: 24px; }
+:root[data-theme='diorama'] .game.d3 .hand-mini .fold-btn { background: rgba(248, 236, 210, 0.14); }
+
+.game.d3.layout-tall { padding-bottom: 0; }
+.game.d3.layout-tall .dock { margin: 0 calc(-1 * max(6px, env(safe-area-inset-right))) 0 calc(-1 * max(6px, env(safe-area-inset-left))); padding: 14px 12px max(12px, env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; }
+.game.d3.layout-tall .grip-h { margin: -10px 0 -14px; }
+.game.d3.layout-tall:has(.fold-btn) .grip-h i { opacity: 0; }
+@media (max-height: 700px) {
+  .game.d3.layout-tall { --card-h: 58px; }
+  .game.d3.layout-tall .res-card small { display: none; }
+  .game.d3.layout-tall .res-card :is(.res-icon, img) { margin-bottom: 5px; }
+  .game.d3.layout-tall .build { height: 70px; padding-bottom: 5px; }
+  .game.d3.layout-tall .turn-buttons button { min-height: 46px; }
+}
+@media (min-width: 640px) {
+  .game.d3.layout-tall { --card-h: 112px; }
+  .game.d3.layout-tall .dock { gap: 14px; }
+  .game.d3.layout-tall .res-card :is(.res-icon, img) { width: min(58px, 86%); }
+  .game.d3.layout-tall .res-card small { font-size: 15px; margin-bottom: 8px; }
+  .game.d3.layout-tall .tray3-box { width: 124px; height: 100px; }
+  .game.d3.layout-tall .pchip { padding: 6px 12px; }
+  .game.d3.layout-tall .actions { justify-content: center; }
+}
+
+/* Held sideways: board on the left, the sheet on the right. */
+.game.d3.layout-wide { --card-h: 60px; }
+.game.d3.layout-wide .dock { border-radius: 18px; padding: 10px; }
+.game.d3.layout-wide .dock:has(.fold-btn) { margin-top: 20px; overflow: visible; }
+.game.d3.layout-wide .fold-btn { top: -31px; }
+.game.d3.layout-wide .build { height: 68px; }
+.game.d3.layout-wide .turn-buttons button { min-height: 44px; }
+.game.d3.layout-wide .pchip { min-height: 44px; }
+:root[data-theme='diorama'] .game.d3 .recent-log { background: rgba(14, 52, 61, 0.82); color: var(--cream); box-shadow: none; font-size: 14px; }
+
+.game.d3 .drawer { background: rgba(10, 40, 48, 0.96); backdrop-filter: none; border-radius: 18px; padding: 10px; }
+.game.d3 .drawer :is(.plaque, .barb, .impr, .logchat, .note) { background: rgba(248, 236, 210, 0.1); box-shadow: none; }
+.game.d3 .drawer .plaque.lit { background: var(--pc); }
+.game.d3 .tray { background: var(--glass); border-radius: 18px; padding: 10px; }
+.game.d3 .tray :is(.plaque, .barb, .impr, .logchat, .note) { background: rgba(248, 236, 210, 0.1); box-shadow: none; }
+.game.d3 .tray .plaque.lit { background: var(--pc); }
+:root[data-theme='diorama'] .game.d3 .tray-tabs button { background: rgba(248, 236, 210, 0.12); color: var(--cream); }
+:root[data-theme='diorama'] .game.d3 .tray-tabs button[aria-selected='true'] { background: var(--paper); color: var(--ink); }
+:root[data-theme='diorama'] .game.d3 .pin-chip { background: var(--glass); color: var(--cream); border: 0; box-shadow: none; }
+.game.d3 .pin-chip :is(small, .ok, .warn) { color: inherit; }
+.game.d3 .pin-chip .warn { color: #ffb9a6; }
+.game.d3 .pin-chip svg path { fill: currentColor; }
+.game.d3:is(.layout-tall, .layout-wide) .build .lack { gap: 3px; }

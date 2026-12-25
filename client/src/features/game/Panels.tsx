@@ -113,7 +113,7 @@ function Stat({ icon, n, tip }: { icon: JSX.Element; n: number; tip: string }) {
   return <span className="stat" data-tip={tip}>{icon}<b>{n}</b></span>;
 }
 
-function handTip(p: GameJ['players'][number], ck: boolean) {
+export function handTip(p: GameJ['players'][number], ck: boolean) {
   if (p.handLimit === undefined) return `${t('ui.cards')}: ${p.cards}`;
   return [t('ui.handLimit', { n: p.cards, max: p.handLimit }), ck ? t('ui.handLimitCk') : ''].filter(Boolean).join('\n');
 }

@@ -4,16 +4,16 @@ type Key = 'side' | 'left' | 'players';
 type Sizes = Partial<Record<Key, number>>;
 const KEY = 'hl.panels';
 
-function load(): Sizes {
+function load(key: string): Sizes {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Sizes;
+    return JSON.parse(localStorage.getItem(key) ?? '{}') as Sizes;
   } catch {
     return {}; // private mode or a damaged value: fall back to the default layout
   }
 }
-function store(s: Sizes) {
+function store(key: string, s: Sizes) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    localStorage.setItem(key, JSON.stringify(s));
   } catch {
     /* private mode */
   }
@@ -30,8 +30,9 @@ const RULES: Record<Key, { axis: 'x' | 'y'; dir: 1 | -1; panel: string; min: num
  * Desktop panel sizes the player sets by dragging the handles; remembered on this device.
  * Double-clicking a handle goes back to the default size, which already scales with the window.
  */
-export function usePanels() {
-  const [sizes, setSizes] = useState<Sizes>(load);
+export function usePanels(d3 = false) {
+  const saved = d3 ? `${KEY}.3d` : KEY;
+  const [sizes, setSizes] = useState<Sizes>(() => load(saved));
 
   const handle = (key: Key) => ({
     role: 'separator',
@@ -59,16 +60,16 @@ export function usePanels() {
         el.removeEventListener('pointermove', move);
         el.removeEventListener('pointerup', up);
         el.removeEventListener('pointercancel', up);
-        store({ ...load(), [key]: size });
+        store(saved, { ...load(saved), [key]: size });
       };
       el.addEventListener('pointermove', move);
       el.addEventListener('pointerup', up);
       el.addEventListener('pointercancel', up);
     },
     onDoubleClick: () => {
-      const s = { ...load() };
+      const s = { ...load(saved) };
       delete s[key];
-      store(s);
+      store(saved, s);
       setSizes(s);
     },
   });

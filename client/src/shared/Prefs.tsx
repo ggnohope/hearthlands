@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { setLang, t, useLang } from './i18n';
 import { previewSfx, setSoundPrefs, useSoundPrefs } from './sound';
+import { useTheme } from '../theme';
+import { canShow3D, setQuality, useQuality, type QualityChoice } from '../board3d/quality';
 
 export function LangToggle() {
   const lang = useLang();
@@ -22,6 +24,19 @@ export function SoundToggles() {
   const [open, setOpen] = useState(false);
   const volBtn = useRef<HTMLButtonElement>(null);
   const sfxOn = p.sfx && p.sfxVol > 0, musicOn = p.music && p.musicVol > 0;
+  // The 3D look keeps one button; its sliders switch each part off at zero.
+  if (useTheme().dim === '3d') {
+    return (
+      <>
+        <button ref={volBtn} className="icon-btn sound-btn vol-btn" aria-expanded={open} aria-haspopup="dialog" aria-label={t('ui.sound')} data-tip={t('ui.sound')} onClick={() => setOpen(!open)}>
+          <svg viewBox="0 0 24 24" width={24} height={24} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={`M4 9.5 H7.5 L12 5.5 V18.5 L7.5 14.5 H4 Z ${sfxOn || musicOn ? 'M15.5 9 Q18 12 15.5 15 M18 6.5 Q22 12 18 17.5' : 'M16 9.5 L21 14.5 M21 9.5 L16 14.5'}`} />
+          </svg>
+        </button>
+        {open && volBtn.current && <VolumePop anchor={volBtn.current} onClose={() => setOpen(false)} graphics />}
+      </>
+    );
+  }
   return (
     <div className="seg sound-toggles" role="group" aria-label={t('ui.sound')}>
       <button aria-pressed={sfxOn} aria-label={t('ui.sound')} data-tip={t('ui.sound')}
@@ -57,9 +72,13 @@ export function SoundToggles() {
 }
 
 const POP_W = 260;
+/** With the 3D graphics choice in it. */
+const POP_W3 = 300;
 
 /** Two sliders under the volume button. Moving a slider of a part that is off switches it on. */
-function VolumePop({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void }) {
+function VolumePop({ anchor, onClose, graphics }: { anchor: HTMLElement; onClose: () => void; graphics?: boolean }) {
+  const quality = useQuality();
+  const width = graphics ? POP_W3 : POP_W;
   const p = useSoundPrefs();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: -999, left: -999 });
@@ -69,12 +88,12 @@ function VolumePop({ anchor, onClose }: { anchor: HTMLElement; onClose: () => vo
       // Under the button, or above it when the button sits low (the home page on a phone held sideways).
       const h = ref.current?.offsetHeight ?? 0;
       const top = b.bottom + 8 + h > innerHeight - 8 && b.top - 8 - h >= 8 ? b.top - 8 - h : b.bottom + 8;
-      setPos({ top, left: Math.max(8, Math.min(innerWidth - POP_W - 8, b.right - POP_W)) });
+      setPos({ top, left: Math.max(8, Math.min(innerWidth - width - 8, b.right - width)) });
     };
     place();
     addEventListener('resize', place);
     return () => removeEventListener('resize', place);
-  }, [anchor]);
+  }, [anchor, width]);
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
@@ -94,25 +113,50 @@ function VolumePop({ anchor, onClose }: { anchor: HTMLElement; onClose: () => vo
 
   const row = (label: string, on: boolean, vol: number, set: (v: number) => void, preview?: () => void) => {
     const pct = on ? Math.round(vol * 100) : 0;
+    const slider = (
+      <input type="range" min={0} max={100} step={5} value={pct} aria-valuetext={`${pct}%`} aria-label={graphics ? label : undefined}
+        onChange={(e) => set(Number(e.target.value) / 100)} onPointerUp={preview} onKeyUp={preview} />
+    );
+    // With no buttons of their own outside, effects and music are switched on and off here.
+    if (graphics) {
+      return (
+        <div className="vol-row">
+          <button className="mini" aria-pressed={pct > 0} onClick={() => set(pct ? 0 : vol || ON_LEVEL)}>{label}</button>
+          {slider}
+          <b>{pct}%</b>
+        </div>
+      );
+    }
     return (
       <label className="vol-row">
         <span>{label}</span>
-        <input type="range" min={0} max={100} step={5} value={pct} aria-valuetext={`${pct}%`}
-          onChange={(e) => set(Number(e.target.value) / 100)} onPointerUp={preview} onKeyUp={preview} />
+        {slider}
         <b>{pct}%</b>
       </label>
     );
   };
   return createPortal(
-    <div ref={ref} className="vol-pop" role="dialog" aria-label={t('ui.volume')} style={{ top: pos.top, left: pos.left, width: POP_W }}>
-      {row(t('ui.sfxVol'), p.sfx, p.sfxVol, (v) => setSoundPrefs({ sfxVol: v, sfx: v > 0 }), previewSfx)}
-      {row(t('ui.musicVol'), p.music, p.musicVol, (v) => setSoundPrefs({ musicVol: v, music: v > 0 }))}
+    <div ref={ref} className="vol-pop" role="dialog" aria-label={t('ui.volume')} style={{ top: pos.top, left: pos.left, width }}>
+      <div className={graphics ? 'vol-rows sound-toggles' : 'vol-rows'}>
+        {row(t('ui.sfxVol'), p.sfx, p.sfxVol, (v) => setSoundPrefs(v ? { sfxVol: v, sfx: true } : graphics ? { sfx: false } : { sfxVol: 0, sfx: false }), previewSfx)}
+        {row(t('ui.musicVol'), p.music, p.musicVol, (v) => setSoundPrefs(v ? { musicVol: v, music: true } : graphics ? { music: false } : { musicVol: 0, music: false }))}
+      </div>
+      {graphics && canShow3D() && (
+        <div className="vol-gfx">
+          <span id="gfx-label">{t('b3.quality')}</span>
+          <div className="seg" role="group" aria-labelledby="gfx-label">
+            {(['auto', 'high', 'mid', 'low'] as QualityChoice[]).map((q) => (
+              <button key={q} aria-pressed={quality === q} onClick={() => setQuality(q)}>{t(`b3.q.${q}`)}</button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );
 }
 
-/** Per-player preferences. The look is not one of them: it belongs to the table (see ThemePicker). */
+/** Per-player preferences. The look is not one of them: it belongs to the table (see LookChooser). */
 export function Prefs() {
   return (
     <div className="prefs">

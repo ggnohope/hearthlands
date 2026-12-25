@@ -1,0 +1,81 @@
+/* The title screen: the island at dusk fills the window; the name stands in the sky, the form on a paper dock. */
+.home { position: relative; min-height: 100dvh; overflow: hidden; color: #fff1d2; background: #1a1030; }
+.home-scene, .home-scene :is(picture, img, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.home-scene { position: fixed; }
+.home-scene img { object-fit: cover; object-position: 50% 40%; }
+.home-scene canvas { opacity: 0; transition: opacity 1.4s ease; }
+.home-scene.live canvas { opacity: 1; }
+.home-title { position: absolute; left: clamp(20px, 3.6vw, 80px); top: clamp(64px, 7vh, 110px); width: min(58vw, 1040px); }
+.home-title h1 { line-height: 0; }
+.wordmark-art { display: block; width: 100%; height: auto; overflow: visible; }
+.home-title .wordmark-art { color: #fff1d2; filter: drop-shadow(0 5px 0 #5b2345) drop-shadow(0 12px 22px rgba(44, 12, 48, 0.55)); }
+.home .tagline { margin: 14px 0 0 8px; max-width: none; font-size: clamp(18px, 1.7vw, 28px); font-weight: 700; line-height: 1.3; color: #fff1d2; text-shadow: 0 2px 10px rgba(60, 18, 50, 0.85); }
+.home .corner { position: absolute; right: 20px; top: 20px; z-index: 3; }
+.home .learn-btns { position: absolute; right: 180px; top: 20px; z-index: 3; display: flex; gap: 8px; }
+.home .learn-btns button { display: inline-flex; align-items: center; gap: 9px; height: 46px; font-weight: 800; }
+.home-card {
+  position: absolute; left: 50%; bottom: max(26px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2; box-sizing: border-box; max-width: calc(100vw - 40px);
+  display: flex; align-items: flex-end; gap: 12px; color: var(--ink); container-type: normal;
+}
+:root[data-theme='diorama'] .home-card { padding: 18px 22px 22px; border-radius: 24px; box-shadow: 0 4px 0 #c9b48a, 0 22px 44px rgba(3, 18, 28, 0.55); }
+.home .field { font-size: 16px; font-weight: 700; gap: 6px; }
+:root[data-theme='diorama'] .home input { height: 52px; font-size: 19px; border-radius: 13px; }
+.home-name { width: 250px; }
+.home-card button { height: 52px; white-space: nowrap; }
+:root[data-theme='diorama'] .home-card button.primary { padding: 0 28px; font-size: 20px; }
+:root[data-theme='diorama'] .home-card button.join { padding: 0 22px; font-size: 18px; font-weight: 800; background: #ead9b4; box-shadow: none; }
+:root[data-theme='diorama'] .home-card button.join:disabled { background: #ead9b4; color: #7a6650; }
+.home .divider { align-self: stretch; display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0 10px; color: #6b4c38; font-size: 16px; font-weight: 700; }
+.home .divider::before, .home .divider::after { content: ''; flex: 1; width: 2px; background: #d9c59a; }
+.home .divider .long { display: none; }
+.home .join-row { display: flex; align-items: flex-end; gap: 10px; }
+.home .join-row .field { width: 190px; }
+.home .code-input { font: 800 19px var(--body); letter-spacing: 0.08em; }
+.home-offline { position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%); white-space: nowrap; padding: 8px 16px; border-radius: 12px; background: var(--glass); color: var(--cream); font-size: 16px; font-weight: 700; }
+
+/* Too narrow for one row: the dock becomes a card. */
+@media (max-width: 1060px) {
+  .home-title { width: min(86vw, 760px); top: 86px; }
+  .home-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: min(560px, calc(100vw - 40px)); }
+  .home-card > .home-name { width: auto; }
+  .home.invited .home-card { grid-template-columns: minmax(0, 1fr); }
+  .home .divider { grid-column: 1 / -1; flex-direction: row; margin: 0; gap: 10px; }
+  .home .divider::before, .home .divider::after { width: auto; height: 2px; }
+  .home .divider .long { display: inline; }
+  .home .divider .short { display: none; }
+  .home .join-row { grid-column: 1 / -1; }
+  .home .join-row .field { flex: 1; width: auto; }
+}
+
+/* Phones upright: a sheet from the bottom edge, in reach of the thumb. */
+@media (max-width: 760px) and (orientation: portrait) {
+  .home .corner { right: 12px; top: max(14px, env(safe-area-inset-top)); }
+  .home-title { left: 18px; top: max(74px, calc(env(safe-area-inset-top) + 66px)); width: calc(100vw - 40px); }
+  .home-title .wordmark-art { filter: drop-shadow(0 3px 0 #5b2345) drop-shadow(0 8px 16px rgba(44, 12, 48, 0.55)); }
+  .home .tagline { margin: 8px 0 0 3px; max-width: 330px; font-size: 18px; }
+  .home-card { left: 0; right: 0; bottom: 0; transform: none; width: 100%; max-width: none; grid-template-columns: minmax(0, 1fr); gap: 11px; }
+  :root[data-theme='diorama'] .home-card { padding: 16px 16px calc(62px + env(safe-area-inset-bottom)); border-radius: 24px 24px 0 0; box-shadow: 0 -12px 34px rgba(3, 18, 28, 0.5); }
+  .home.invited .home-card { padding-bottom: calc(18px + env(safe-area-inset-bottom)) !important; }
+  .home .join-row { gap: 8px; }
+  .home .join-row .field > span { display: none; }
+  .home.invited .join-row { flex-direction: column; align-items: stretch; }
+  .home.invited .join-row .field > span { display: inline; }
+  .home .learn-btns { right: 8px; left: 8px; top: auto; bottom: calc(8px + env(safe-area-inset-bottom)); gap: 0; }
+  :root[data-theme='diorama'] .home .learn-btns button { flex: 1 1 auto; justify-content: center; height: 46px; padding: 0 8px; background: none; box-shadow: none; font-size: 17px; }
+  .home.invited .learn-btns { display: none; }
+  .home:has(input:focus) .home-title { opacity: 0; }
+}
+
+/* Phones held sideways: the name on the left, the form on the right. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .home-scene img { object-position: 90% 60%; }
+  .home-title { left: max(20px, env(safe-area-inset-left)); top: 20px; width: 46vw; }
+  .home .tagline { font-size: 15px; margin-top: 6px; max-width: 44vw; }
+  .home .learn-btns { right: auto; left: max(16px, env(safe-area-inset-left)); top: auto; bottom: 14px; }
+  .home-card { left: auto; right: max(16px, env(safe-area-inset-right)); bottom: 14px; transform: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: min(46vw, 400px); }
+  :root[data-theme='diorama'] .home-card { padding: 12px 16px 16px; }
+  :root[data-theme='diorama'] .home input, .home-card button { height: 46px; }
+  .home .divider { grid-column: 1; }
+  .home .join-row .field > span { display: none; }
+  .home .corner { right: max(16px, env(safe-area-inset-right)); top: 12px; }
+}

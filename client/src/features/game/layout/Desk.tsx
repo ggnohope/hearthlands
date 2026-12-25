@@ -1,6 +1,6 @@
 import { useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { t } from '../../../shared/i18n';
-import { moveDesk, setLayout, type LayoutPrefs, type PanelId } from './store';
+import { moveDesk, setLayout, type DeskKey, type LayoutPrefs, type PanelId } from './store';
 
 type Col = 'left' | 'right';
 interface Drop { col: Col; before: PanelId | null }
@@ -29,13 +29,13 @@ function dropAt(id: PanelId, x: number, y: number): Drop | null {
  * Desktop drag and drop of panels between and within the two columns. Only in customize mode, so a
  * stray drag mid-game never rearranges anything. Arrow buttons do the same for keyboard users.
  */
-export function useDeskDrag(prefs: LayoutPrefs, present: ReadonlySet<PanelId>) {
+export function useDeskDrag(prefs: LayoutPrefs, present: ReadonlySet<PanelId>, key: DeskKey = 'desk') {
   const [drag, setDrag] = useState<DeskDrag | null>(null);
   const [said, setSaid] = useState('');
 
   const announce = (next: LayoutPrefs, id: PanelId) => {
-    const col: Col = next.desk.left.includes(id) ? 'left' : 'right';
-    const n = next.desk[col].filter((x) => present.has(x)).indexOf(id) + 1;
+    const col: Col = next[key].left.includes(id) ? 'left' : 'right';
+    const n = next[key][col].filter((x) => present.has(x)).indexOf(id) + 1;
     setSaid(t('lay.moved', { panel: t(`panel.${id}`), col: t(`lay.${col}`), n }));
   };
 
@@ -55,7 +55,7 @@ export function useDeskDrag(prefs: LayoutPrefs, present: ReadonlySet<PanelId>) {
       el.removeEventListener('pointercancel', cancel);
       setDrag(null);
       if (last) {
-        const next = moveDesk(prefs, id, last.col, last.before);
+        const next = moveDesk(prefs, id, last.col, last.before, key);
         setLayout(next);
         announce(next, id);
       }
@@ -76,13 +76,13 @@ export function useDeskDrag(prefs: LayoutPrefs, present: ReadonlySet<PanelId>) {
     const list = shown[col];
     const i = list.indexOf(id);
     let next: LayoutPrefs;
-    if (dir === 'other') next = moveDesk(prefs, id, col === 'left' ? 'right' : 'left', null);
+    if (dir === 'other') next = moveDesk(prefs, id, col === 'left' ? 'right' : 'left', null, key);
     else if (dir === 'up') {
       if (i <= 0) return;
-      next = moveDesk(prefs, id, col, list[i - 1]);
+      next = moveDesk(prefs, id, col, list[i - 1], key);
     } else {
       if (i < 0 || i >= list.length - 1) return;
-      next = moveDesk(prefs, id, col, list[i + 2] ?? null);
+      next = moveDesk(prefs, id, col, list[i + 2] ?? null, key);
     }
     setLayout(next);
     announce(next, id);

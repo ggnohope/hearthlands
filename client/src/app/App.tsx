@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import { errorText, t, useLang } from '../shared/i18n';
 import TooltipHost from '../shared/Tooltip';
 import { playHere, useStore } from '../shared/net';
-import { DEFAULT_THEME, resolveTheme, setTheme, usePreferredTheme, useTheme } from '../theme';
+import { DIORAMA, playable, setTheme, useTheme } from '../theme';
+import { useCan3D } from '../board3d/quality';
 import Home from '../features/home/Home';
 import Lobby from '../features/lobby/Lobby';
 import GameScreen from '../features/game/GameScreen';
@@ -17,12 +18,11 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   // Pages before joining a table: home, the lesson menu (optionally opened on one mode) or the rules book.
   const [page, setPage] = useState<{ at: 'home' | 'learn' | 'rules'; mode?: string }>(() => ({ at: /^#[a-zA-Z]+$/.test(location.hash) && !location.search.includes('room') ? 'rules' : 'home' }));
-  const learning = page.at === 'learn';
-  const preferred = usePreferredTheme();
+  useCan3D(); // a 3D board that fails to start sends this device to the 2D look
 
-  // At a table everyone sees the look its host chose; the lesson menu previews the learner's pick;
-  // everywhere else shows the default. Applied before paint so a table never flashes another look.
-  const wanted = state ? resolveTheme(state.room.settings.theme) : learning ? preferred : DEFAULT_THEME;
+  // Once a game starts everyone sees the look its host chose, until it ends; every page before that wears
+  // the 3D look's interface. Applied before paint so a table never flashes another look.
+  const wanted = state?.room.started ? playable(state.room.settings.theme) : DIORAMA;
   useLayoutEffect(() => setTheme(wanted.id), [wanted]);
 
   useEffect(() => {
