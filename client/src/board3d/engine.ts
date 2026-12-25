@@ -42,6 +42,8 @@ export interface View {
 
 /** Pixels drawn per screen pixel on ordinary (not retina) screens: a little extra smooths fine edges. */
 const SHARP = { high: 1.5, mid: 1.15, low: 1 };
+/** A full-screen window on a dense display has far more pixels than the eye can tell apart here: past this the picture is enlarged. */
+const MOST_PIXELS = 5e6;
 const DANGER = '#c0392b';
 const same = (a: Orbit, b: Orbit) =>
   Math.abs(a.yaw - b.yaw) + Math.abs(a.pitch - b.pitch) < 0.02 && Math.abs(a.dist - b.dist) + Math.abs(a.x - b.x) + Math.abs(a.z - b.z) < 0.003;
@@ -114,7 +116,8 @@ export class Engine {
     const dpr = window.devicePixelRatio || 1,
       cap = TIERS[this.tier].scale;
     // On ordinary screens the best tier draws a little larger than shown, which smooths thin edges.
-    this.scale = (dpr < 1.4 ? SHARP[this.tier] : Math.min(dpr, cap)) * this.quality;
+    const most = Math.sqrt(MOST_PIXELS / Math.max(1, w * h));
+    this.scale = Math.min(dpr < 1.4 ? SHARP[this.tier] : Math.min(dpr, cap), most) * this.quality;
     this.dirty = true;
   }
   /** The part of the canvas the panels leave free, in CSS pixels: the board is fitted into it. */

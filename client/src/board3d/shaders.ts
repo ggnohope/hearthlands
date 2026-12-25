@@ -88,30 +88,37 @@ void main(){
 export const VS_WATER = `${HEAD}layout(location=0)in vec2 aP;uniform mat4 uVP;uniform float uY;uniform vec2 uCtr;out vec3 vP;
 void main(){vP=vec3(aP.x+uCtr.x,uY,aP.y+uCtr.y);gl_Position=uVP*vec4(vP,1.);}`;
 
-/** uSDF: r = distance to the shore, g = distance to the edge of the board (for the faint sea grid of island maps). */
+/**
+ * Open sea fills most of the picture, so this shader decides the frame rate. The waves give height and slope in one go
+ * (slopes finer than about .03 fade out, or the light would sparkle), and foam is worked out only near a shore.
+ * uSDF: r = distance to the shore, g = distance to the edge of the board (for the faint sea grid of island maps).
+ */
 export const FS_WATER = `${HEAD}
 in vec3 vP;uniform vec3 uCam,uSun,uSunC,uSky,uFogC,uDeep,uMid,uShal;uniform sampler2D uSDF;uniform vec4 uBox;uniform float uT,uFog,uGrid;out vec4 o;${NOISE}${SHADOW}
-float wave(vec2 p){float t=uT;return fbm(p*1.25+vec2(t*.10,t*.05))*.62+fbm(p*2.9+vec2(-t*.12,t*.09))*.26+fbm(p*7.+vec2(t*.2,-t*.16))*.10;}
+vec3 vnd(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);float a=h21(i),b=h21(i+vec2(1,0))-a,c=h21(i+vec2(0,1))-a,k=h21(i+vec2(1,1))-a-b-c;
+  return vec3(a+b*u.x+c*u.y+k*u.x*u.y,6.*f*(1.-f)*vec2(b+k*u.y,c+k*u.x));}
+vec3 fbmd(vec2 p,float q){vec3 s=vec3(0);float a=.5;for(int i=0;i<4;i++){float r=q*.03;s+=a*vnd(p)*vec3(1.,vec2(q/sqrt(1.+r*r*1.1)));p=p*2.03+vec2(11.3,-7.1);q*=2.03;a*=.5;}return s/.9375;}
+vec3 wave(vec2 p){float t=uT;return fbmd(p*1.25+vec2(t*.10,t*.05),1.25)*.62+fbmd(p*2.9+vec2(-t*.12,t*.09),2.9)*.26+fbmd(p*7.+vec2(t*.2,-t*.16),7.)*.10;}
 float hexLine(vec2 p){vec2 s=vec2(1.7320508,3.),a=mod(p+s*.5,s)-s*.5,b=mod(p,s)-s*.5,g=dot(a,a)<dot(b,b)?a:b;
   g=abs(g);return .8660254-max(g.x,dot(g,vec2(.5,.8660254)));}
 void main(){
   vec2 p=vP.xz,u=(p-uBox.xy)/uBox.zw;bool in0=u.x>0.&&u.x<1.&&u.y>0.&&u.y<1.;vec2 sd=in0?texture(uSDF,u).rg:vec2(4.);float d=min(sd.r,4.);
-  float e=.03,h=wave(p),hx=wave(p+vec2(e,0)),hz=wave(p+vec2(0,e)),dist=length(vP-uCam);
+  vec3 wv=wave(p);float h=wv.x,dist=length(vP-uCam);
   float am=.20*smoothstep(60.,8.,dist)*mix(.45,1.,smoothstep(0.,.8,d));
-  vec3 N=normalize(vec3(-(hx-h)/e*am,1.,-(hz-h)/e*am)),V=normalize(uCam-vP);float sh=shadow(vP,vec3(0,1,0));
-  float dn=d+(fbm(p*2.2)-.5)*.35;
+  vec3 N=normalize(vec3(-wv.y*am,1.,-wv.z*am)),V=normalize(uCam-vP);float sh=shadow(vP,vec3(0,1,0));
+  float dn=d<3.2?d+(fbm(p*2.2)-.5)*.35:d;
   vec3 c=mix(uDeep,uMid,smoothstep(2.6,.35,dn));c=mix(c,uShal,smoothstep(.75,.05,dn)*.92);c=mix(c,vec3(.93,.83,.60),smoothstep(.17,.02,d)*.62);
-  c*=.80+.42*h;float ca=pow(1.-abs(fbm(p*5.+uT*.15)*2.-1.),7.);c+=vec3(.55,.75,.62)*ca*.34*smoothstep(1.1,.15,dn);
+  c*=.80+.42*h;if(dn<1.1){float ca=pow(1.-abs(fbm(p*5.+uT*.15)*2.-1.),7.);c+=vec3(.55,.75,.62)*ca*.34*smoothstep(1.1,.15,dn);}
   vec3 lit=c*(uSunC*(.36+.64*max(dot(N,uSun),0.))*mix(.42,1.,sh)*.62+uSky*.50);
   float f=pow(1.-max(dot(N,V),0.),5.);vec3 R=reflect(-V,N);
   lit=mix(lit,mix(uSky*1.05,vec3(1.25,1.12,.92),pow(max(R.y<0.?0.:1.-R.y,0.),3.)),.04+.62*f);
   vec3 H=normalize(uSun+V);float gv=1.-smoothstep(.80,.93,V.y);lit+=uSunC*pow(max(dot(N,H),0.),420.)*2.6*sh*gv;
   vec2 ce=floor(p*46.);float s2=pow(max(dot(normalize(N+vec3((h21(ce)-.5)*.13,0.,(h21(ce+7.)-.5)*.13)),H),0.),900.);lit+=uSunC*s2*3.*sh*gv;
-  float nz=fbm(p*6.+uT*.12),edge=smoothstep(.075+.055*nz,.015,d),b=0.;
+  if(d<.5){float nz=fbm(p*6.+uT*.12),edge=smoothstep(.075+.055*nz,.015,d),b=0.;
   for(int k=1;k<=3;k++){float q=float(k),r=.12*q+.05*sin(uT*.7+q*1.7)+.05*(fbm(p*2.5+q*9.)-.5),wd=.020/q+.006;
     b+=smoothstep(wd,wd*.3,abs(d-r))*smoothstep(.40,.62,fbm(p*3.4+q*5.3))*(1.05-.28*q);}
-  lit=mix(lit,vec3(1.,.985,.94)*(uSunC*.5*mix(.5,1.,sh)+uSky*.46),clamp(edge+b,0.,1.)*.92);
-  float st=smoothstep(.70,.78,fbm(vec2(p.x*.85+p.y*.25,p.y*4.6-p.x*.4)+uT*.05))*smoothstep(.9,1.7,d);lit+=vec3(.75,.95,.92)*st*.10*sh;
+  lit=mix(lit,vec3(1.,.985,.94)*(uSunC*.5*mix(.5,1.,sh)+uSky*.46),clamp(edge+b,0.,1.)*.92);}
+  if(d>.9){float st=smoothstep(.70,.78,fbm(vec2(p.x*.85+p.y*.25,p.y*4.6-p.x*.4)+uT*.05))*smoothstep(.9,1.7,d);lit+=vec3(.75,.95,.92)*st*.10*sh;}
   if(uGrid>0.&&in0)lit+=vec3(.62,.86,.86)*smoothstep(.028,.010,hexLine(p))*uGrid*smoothstep(.04,-.02,sd.g)*smoothstep(.10,.30,d);
   lit*=mix(.80,1.,smoothstep(0.,.32,d));lit=mix(lit,uFogC,1.-exp(-max(dist-uFog,0.)*.035));o=vec4(lit,1.);}`;
 
@@ -156,8 +163,8 @@ vec3 neutral(vec3 c){float s=.8-.04,d=.15,x=min(c.r,min(c.g,c.b)),of=x<.08?x-6.2
 float coc(float z){if(z<=0.)z=uFocus*1.25;return clamp((abs(z-uFocus)-uFocus*.16)/uFocus*1.6,0.,1.);}
 void main(){
   vec4 src=texture(uA,uv);vec3 c=src.rgb;float al=src.a;
-  if(uDof>0.){float r=coc(texture(uG,uv).w)*uDof;if(r>.4){vec3 s=c;float w=1.;
-    for(int i=0;i<DOFS;i++){float f=sqrt((float(i)+.5)/float(DOFS)),a=float(i)*2.399963;vec2 u=uv+vec2(cos(a),sin(a))*f*r*uPx;
+  if(uDof>0.){float r=coc(texture(uG,uv).w)*uDof;if(r>.4){vec3 s=c;float w=1.;int n=r<3.?12:DOFS;
+    for(int i=0;i<n;i++){float f=sqrt((float(i)+.5)/float(n)),a=float(i)*2.399963;vec2 u=uv+vec2(cos(a),sin(a))*f*r*uPx;
       float k=.15+coc(texture(uG,u).w);s+=texture(uA,u).rgb*k;w+=k;}c=s/w;}}
   c+=(texture(uB1,uv).rgb*.5+texture(uB2,uv).rgb*.3+texture(uB3,uv).rgb*.3)*uBloom;c*=uExp;
   if(uDim>0.){float k=1.;for(int i=0;i<uSpotN;i++)k=min(k,smoothstep(uSpot[i].z*.8,uSpot[i].z*1.5,distance(gl_FragCoord.xy,uSpot[i].xy)));c*=1.-uDim*k;}

@@ -30,6 +30,8 @@ still choose the graphics level for their own device (sound button, "3D graphics
 - What does not move is drawn once and kept while the camera rests. The sun's shadow is redrawn only when a piece or the
   sun moves. At rest a frame only redraws the water, the markers and the gulls, at most 30 times a second, and nothing
   while the tab is hidden.
+- The water covers most of the picture and costs the most per pixel: `FS_WATER` works out wave height and slope together,
+  and foam only near a shore. No picture is drawn with more than 5 million pixels (`MOST_PIXELS` in `engine.ts`).
 - Three levels (`TIERS` in `quality.ts`): shadow size and softness, ambient occlusion, depth of field, bloom, resolution.
   "Automatic" starts from a guess (touch devices and small processors get the middle one). If frames keep coming too
   slowly it first draws fewer pixels, then goes one level down, and remembers that for next time.
