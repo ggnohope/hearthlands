@@ -1,17 +1,15 @@
 # Hearthlands
 
-A village-building island game you play online with friends in the browser (2–6 players). The rules
-follow the classic Catan-style base game and its expansions; the name and all artwork are original.
-The host picks one of three looks for the whole table in the lobby, before the game starts: **Diorama**
-(default: the table in 3D, a hand-painted wooden island you can turn and zoom), or in 2D **Fantasy** (a
-warm storybook with inked lines and a little humour) and **Flat** (cozy flat illustration). A
-**How to play** mode teaches every mode through ready-made situations, and a **Game rules** book
+A village-building island game you play online with friends in the browser (2–6 players), with **computer
+players** for the seats nobody takes. The rules follow the classic Catan-style base game and its expansions;
+the name and all artwork are original. The table is in 3D, a hand-painted wooden island you can turn and
+zoom. A **How to play** mode teaches every mode through ready-made situations, and a **Game rules** book
 documents every mode in full.
 
 - **Backend:** Java 21 + Spring Boot (WebSocket, Jackson), built with Maven. The server owns all game
   rules, so clients cannot cheat.
-- **Frontend:** React + TypeScript + Vite, the board drawn in SVG (2D) or with the project's own small WebGL2
-  renderer (3D, no 3D library), in Vietnamese and English.
+- **Frontend:** React + TypeScript + Vite, the board drawn with the project's own small WebGL2 renderer (no 3D
+  library), in Vietnamese and English.
 
 ## Quick start (only JDK 21+ needed)
 
@@ -93,25 +91,32 @@ Tests, with `./mvnw test` in `server/`:
   exact same state. One game per combination by default; run longer with `./mvnw test -Dsim.games=5`.
 - `LessonsTest`: plays every tutorial lesson with its scripted moves (and tries every wrong quiz answer)
   to make sure no lesson gets stuck.
+- `BotGamesTest`: whole games between computer players in every mode and with every number of seats; checks
+  that no move is refused and no game gets stuck, that Normal beats Easy and that Easy beats the automatic
+  moves of an empty seat. More games with `./mvnw test -Dbot.games=5`.
+- `RoomBotsTest`: computer players in a room: adding and removing them, who can be host, their pace, the pause
+  when nobody is watching, and a restart in the middle of a game.
 - `GameSocketHandlerTest`: starts a real server on a random port and talks to it over WebSocket like a
   browser.
 
 Client side: `npm run typecheck`.
 
-Browser check of the whole interface (desktop, phone portrait and phone landscape, every look):
-`node scripts/ui-check.mjs` with the server and the dev client running (see the script header).
+Browser check of the whole interface (desktop, phone portrait and phone landscape), ending with whole games
+against computer players: `node scripts/ui-check.mjs` with the server and the dev client running (see the
+script header).
 
-The 3D look's cards, buttons and still pictures are rendered from the board's own models. After changing a
-model in `client/src/board3d/models`, redraw them with `node scripts/render-sprites.mjs` (dev client running).
+The pictures on cards and buttons, and the still pictures, are rendered from the board's own models. After
+changing a model in `client/src/board3d/models`, redraw them with `node scripts/render-sprites.mjs` (dev client
+running).
 
-Every tile, piece, icon, card and building of the current look on one page: open `/?gallery`.
+Where the client keeps what: `board3d/` draws the board ([docs/3d-mode.md](docs/3d-mode.md)), `features/` has the
+pages, `art/` the icons, card pictures and the narrator, `styles.css` the interface's look.
 
 ## How to play (tutorials)
 
 The **How to play** button on the home page opens the lessons, grouped by mode. Each lesson runs on a
 real server table with a few computer players (who only roll "quiet" dice and pass, unless the lesson
-needs them to act), set up for exactly the situation being taught and with scripted dice. Granny Owl (or
-Captain Gull in the Flat look) explains, highlights what to press on the board and in the interface,
+needs them to act), set up for exactly the situation being taught and with scripted dice. Granny Owl explains, highlights what to press on the board and in the interface,
 blocks off-topic moves with a hint, asks a few multiple-choice questions (answers shuffled), and offers a
 "Show me" button when you are stuck. Finished lessons are ticked.
 
@@ -136,40 +141,33 @@ and counts, all cards with their effects, the complete rules and a list of edge 
 that table uses. The content lives in `client/src/features/rules/content.ts` and is written from the server
 code, which is the source of truth for every count and edge case.
 
-## Looks (themes)
+## Computer players
 
-**Diorama** is the 3D table: `client/src/board3d` draws it, and its theme (`client/src/theme/diorama`) brings the
-palette, the painted cards and pieces for buttons, and the interface around the board. How it is built, how
-it keeps up on slower devices and what happens without WebGL is in [docs/3d-mode.md](docs/3d-mode.md).
+In the lobby the host fills free seats with **Add computer player** (up to six at the table), picks a level for
+each, and can take one away again. One person and one computer player are enough to start.
 
-Each look is a folder in `client/src/theme/`:
+- **Normal** plays like a sensible casual player: it weighs numbers and resources when it settles, saves for what
+  it wants next, uses harbors, cards, knights and the robber with a purpose, and now and then makes a fair offer.
+- **Easy** has the same rules in its head but counts worse, plans less far and makes mistakes. It never offers a
+  trade itself.
+- They play every mode and every scenario, and make every choice a player can be asked to make.
+- They know only what a person in that seat would see: the brain gets the same view of the table that the server
+  sends to that seat's browser, and answers with the same messages.
+- They take a second or two per move, and stop when nobody is connected.
+- They are marked with a small robot in the lobby, on the player panel, in the log and in trade offers. A computer
+  player is never the host, and nobody can take over its seat.
 
-- `index.tsx` exports a `Theme` object (see `theme/types.ts`): palette, tiles (several variants per
-  terrain), every piece, harbors, rivers, resource icons, the narrator.
-- `theme.css` sets the colour, font, shadow and texture variables for `html[data-theme="<id>"]`.
-- Card art, improvement-track glyphs and city buildings are shared by every look
-  (`client/src/theme/cards.tsx`) and coloured from the look's variables.
-
-To add another 2D look: copy `theme/flat` to `theme/<id>`, redraw what you want to change, and add one line to
-`THEMES` in `theme/index.tsx` (and a picture of it to `theme/LookChooser.tsx`). The rest of the game only draws through `theme/art.tsx`, so nothing else
-needs to change.
-
-The look is a table option (`settings.theme`), not a per-player one:
-
-- The host picks it in the lobby; everyone in the room sees the change at once, guests can only look.
-- Once the game starts, the look stays until the end, even when someone reloads or rejoins.
-- Tutorials: the learner picks at the top of the tutorial menu, for the lesson about to be played.
-- 3D is preselected. The browser remembers your last pick only to preselect it when you open a new room or
-  the tutorials.
-- A device that cannot show 3D enters a 3D table in the 2D Fantasy look; nobody else at the table notices.
-- The pages outside a game (home, lobby, tutorials, rules) always wear the 3D look's interface.
+The code is `server/src/main/java/com/hearthlands/bot`: `Brain.decide(view, now)` returns one action, `Traits` holds
+the numbers that make a level. `Room.playBots` gives each its turn and records every move like anyone else's, so a
+saved game replays without asking the brain again. A move that the rules refuse is replaced by the automatic move
+an absent player would get.
 
 ## At the table
 
-- **Move preview:** hovering a spot you can pick shows a faded preview of the piece (settlement, road,
-  city, wall, knight, robber…). Empty spots get a plot marker, upgradable pieces a glow and a chevron,
-  edges a running dotted trail, tiles a dashed border; all in your colour. Tutorials dim the rest of the
-  board so the spot that matters stands out.
+- **Move preview:** the spots you can pick are marked on the board in your colour; hovering one shows a
+  see-through preview of the piece (settlement, road, city, wall, knight, robber…) and what it would bring. On
+  a touch screen the first tap shows the piece and a button confirms it. Tutorials light only the spot that
+  matters.
 - **Details:** resting the pointer (or long-pressing on a phone) on a tile, corner, building or harbor shows
   its resource, number and odds, who built what, and which numbers a corner touches. Cards, build buttons
   (cost and what is missing), development and progress cards and player stats have tooltips too.
@@ -191,9 +189,9 @@ The look is a table option (`settings.theme`), not a per-player one:
   dome, politics a castle with council banners, science an observatory with a telescope.
 - **Sound:** dice, placing pieces, improvements, trades, the robber, barbarians, your turn, victory; the
   background music follows the game phase (setup, normal, barbarians close, someone about to win). All
-  synthesized with Web Audio (`client/src/shared/sound.ts`), no audio files. Toggle with the speaker and
-  note buttons (in the status bar, in the ☰ drawer on phones, or on the home page); the slider button next
-  to them sets the effects and music volumes separately, remembered on this device.
+  synthesized with Web Audio (`client/src/shared/sound.ts`), no audio files. The speaker button (top right, in
+  the ☰ drawer on phones, or on the home page) switches effects and music and sets their volumes separately,
+  and holds the graphics level; all remembered on this device.
 - **Custom layout:** drag the edges between the board and the side columns, or between the players panel
   and the log, to resize (double-click resets). **Customize layout** (the grid button in the top bar)
   lets you drag panels to reorder them or move them between the left and right columns; each panel also
@@ -217,7 +215,7 @@ The interface picks a layout from the screen size (`client/src/shared/useLayout.
   to a single row (resource counts and the main button) with the fold button; it stays open during setup
   and while you pick a spot on the board.
 - **Customize layout** in the ☰ drawer: reorder the drawer panels with ↑/↓ buttons and pin up to two
-  panels (dice, barbarians, log…) as small chips over the board.
+  panels (barbarians, the leader, the log) as small chips over the board.
 - **Build buttons** always show their cost (one icon per resource, with a count). Up to four kinds sit in
   one row with their names; five or more (ships, bridges, knights, walls), or a narrow screen, take two
   rows, with the name where it fits. A long press shows name, cost and what is missing. While a piece or

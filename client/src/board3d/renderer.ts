@@ -366,9 +366,10 @@ export class Renderer {
     return { v, n: geo.i.length, bufs: [a, e] };
   }
 
-  free(m: Mesh) {
+  free(m: Mesh | Decal) {
     this.g.deleteVertexArray(m.v);
     m.bufs.forEach((b) => this.g.deleteBuffer(b));
+    if ('x' in m) this.g.deleteTexture(m.x);
   }
 
   /** A picture as a card in the world: upright in x,y or lying flat in x,z. */

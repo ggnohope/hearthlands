@@ -54,6 +54,7 @@ export function startTier(): Tier {
   if (choice !== 'auto') return choice;
   const seen = read(AUTO);
   if (isTier(seen)) return seen;
+  if (support() === 'slow') return 'low';
   const touch = matchMedia('(pointer: coarse)').matches;
   return touch || (navigator.hardwareConcurrency || 8) <= 4 ? 'mid' : 'high';
 }
@@ -62,36 +63,39 @@ export function rememberTier(t: Tier) {
   if (choice === 'auto') write(AUTO, t);
 }
 
-let answer: boolean | null = null;
+/** What the browser offers: the board on a graphics card, the board without one (slow, so drawn light), or none. */
+type Support = 'fast' | 'slow' | 'none';
+let answer: Support | null = null;
 const refused = new Set<() => void>();
-/** The 3D board could not start after all: from now on this visit shows 2D. */
+function support(): Support {
+  if (answer) return answer;
+  const probe = (failIfMajorPerformanceCaveat: boolean) => {
+    const g = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat });
+    const ok = !!g && !!(g.getExtension('EXT_color_buffer_float') ?? g.getExtension('EXT_color_buffer_half_float'));
+    g?.getExtension('WEBGL_lose_context')?.loseContext();
+    return ok;
+  };
+  try {
+    answer = probe(true) ? 'fast' : probe(false) ? 'slow' : 'none';
+  } catch {
+    answer = 'none';
+  }
+  return answer;
+}
+
+/** The board could not start after all: for the rest of this visit say so instead of trying again. */
 export function refuse3D() {
-  answer = false;
+  answer = 'none';
   refused.forEach((f) => f());
 }
-/** canShow3D() as React state: it turns false if the 3D board fails to start. */
+/** Whether this browser can show the board at all: it needs WebGL2 with float targets. Turns false if the board fails to start. */
+export const canShow3D = () => support() !== 'none';
+/** Whether it runs on a graphics card, so that scenery outside a game may move too. */
+export const smooth3D = () => support() === 'fast';
+/** canShow3D() as React state. */
 export function useCan3D(): boolean {
   return useSyncExternalStore((f) => {
     refused.add(f);
     return () => refused.delete(f);
   }, canShow3D);
-}
-/**
- * Whether this browser can show the 3D board at a playable speed: WebGL2 with float targets on a real graphics
- * card. Without them the table is shown in 2D from the start, so nobody is left out. The answer
- * only changes during a visit if the 3D board then fails to start.
- */
-export function canShow3D(): boolean {
-  if (answer !== null) return answer;
-  if (typeof document === 'undefined') return (answer = false);
-  try {
-    // For trying the 3D board on a machine without a graphics card.
-    const force = read('hl.3d.force') === '1';
-    const g = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: !force });
-    answer = !!g && !!(g.getExtension('EXT_color_buffer_float') ?? g.getExtension('EXT_color_buffer_half_float'));
-    g?.getExtension('WEBGL_lose_context')?.loseContext();
-  } catch {
-    answer = false;
-  }
-  return answer;
 }

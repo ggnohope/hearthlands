@@ -1,6 +1,7 @@
 package com.hearthlands.lobby;
 
-import com.hearthlands.game.Board;
+import com.hearthlands.bot.Brain;
+import com.hearthlands.bot.Level;
 import com.hearthlands.game.Game;
 import com.hearthlands.game.GameException;
 import com.hearthlands.game.GameView;
@@ -31,6 +32,10 @@ public final class Room implements Table {
     private static final long AWAY_GRACE_MS = 15_000;
     /** A host who has been disconnected this long hands the room to the first player still here. */
     static final long HOST_GRACE_MS = 30_000;
+    /** Computer players take these in order, skipping names already at the table. */
+    private static final List<String> BOT_NAMES = List.of("Pip", "Mossy", "Tumble", "Bramble", "Juniper", "Fern", "Hazel");
+    /** A computer player takes this long over a move, and up to as long again. */
+    static final long BOT_PAUSE_MS = 1000;
 
     static final class Seat {
         String name, color;
@@ -39,13 +44,20 @@ public final class Room implements Table {
         long offlineSince = System.currentTimeMillis();
         /** Removed from a game in progress by the host: the seat stays, the server plays it. */
         boolean out;
+        /** How well the computer plays this seat, or null for a person's. Nobody is ever sent its token. */
+        Level bot;
+        /** The computer's head for the current game, and when its next move is due (0 = none is). Not persisted. */
+        Brain brain;
+        long readyAt;
 
-        Seat(String name, String color, String token) {
+        Seat(String name, String color, String token, Level bot) {
             this.name = name;
             this.color = color;
             this.token = token;
+            this.bot = bot;
         }
 
+        /** Whether a person is here; a computer player never counts as one. */
         boolean online() { return conn != null && conn.isOpen(); }
     }
 
@@ -64,7 +76,7 @@ public final class Room implements Table {
     private final Map<Integer, Long> offerSeen = new HashMap<>();
     private final Random autoRng = new Random();
     private String previewKey;
-    private List<Object> preview;
+    private Map<String, Object> preview;
 
     private Room(String code, Store store) {
         this.code = code;
@@ -111,12 +123,18 @@ public final class Room implements Table {
     private void apply(Map<String, Object> e) {
         switch (String.valueOf(e.get("e"))) {
             case "room" -> { }
-            case "join" -> seats.add(new Seat((String) e.get("name"), (String) e.get("color"), (String) e.get("token")));
+            case "join" -> {
+                Seat s = new Seat((String) e.get("name"), (String) e.get("color"), (String) e.get("token"), Level.of(e.get("bot")));
+                seats.add(s);
+                // Only computers were left: the first person back runs the room.
+                if (s.bot == null && seats.get(host).bot != null) host = seats.size() - 1;
+            }
+            case "bot" -> byToken((String) e.get("token")).bot = Level.of(e.get("level"));
             case "leave" -> {
                 Seat s = byToken((String) e.get("token"));
                 int idx = seats.indexOf(s);
                 seats.remove(s);
-                if (host == idx) host = 0;
+                if (host == idx) host = firstPerson();
                 else if (host > idx) host--;
             }
             case "kick" -> {
@@ -131,6 +149,7 @@ public final class Room implements Table {
             case "start" -> {
                 game = new Game(settings, seats.size(), ((Number) e.get("seed")).longValue());
                 offerSeen.clear();
+                for (Seat s : seats) s.brain = null;
             }
             case "expire" -> game.expireOffer(((Number) e.get("id")).intValue());
             case "restart" -> {
@@ -150,6 +169,12 @@ public final class Room implements Table {
         }
     }
 
+    /** The first seat a person has, or 0 when there is none. */
+    private int firstPerson() {
+        for (int i = 0; i < seats.size(); i++) if (seats.get(i).bot == null) return i;
+        return 0;
+    }
+
     private Seat byToken(String token) {
         for (Seat s : seats) if (s.token.equals(token)) return s;
         throw new IllegalStateException("Unknown seat");
@@ -159,14 +184,13 @@ public final class Room implements Table {
 
     synchronized void join(Connection conn, String name, String token) {
         lastActive = System.currentTimeMillis();
-        Seat seat = token == null ? null : seats.stream().filter(s -> s.token.equals(token)).findFirst().orElse(null);
+        Seat seat = token == null ? null : seats.stream().filter(s -> s.token.equals(token) && s.bot == null).findFirst().orElse(null);
         if (seat != null && seat.out) { error(conn, "kicked"); return; }
         if (seat == null) {
             if (game != null) { error(conn, "game_started"); return; }
             if (seats.size() >= MAX_SEATS) { error(conn, "room_full"); return; }
-            String color = COLORS.stream().filter(c -> seats.stream().noneMatch(s -> s.color.equals(c))).findFirst().orElse("red");
             String newToken = newToken();
-            commit(event("join", "name", cleanName(name, seats.size()), "color", color, "token", newToken));
+            commit(event("join", "name", cleanName(name, seats.size()), "color", freeColor(), "token", newToken));
             seat = byToken(newToken);
         } else if (seat.conn != null && seat.conn != conn) {
             // The same seat opened somewhere else (another tab or device): tell the old page, so it
@@ -220,6 +244,20 @@ public final class Room implements Table {
             }
             case "rename" -> {
                 if (game == null) commit(event("rename", "token", s.token, "name", cleanName(String.valueOf(msg.get("name")), idx)));
+            }
+            case "addBot" -> {
+                if (!isHost || game != null) { error(conn, "host_only"); return; }
+                if (seats.size() >= MAX_SEATS) { error(conn, "room_full"); return; }
+                Level level = Level.of(msg.get("level"));
+                commit(event("join", "name", botName(), "color", freeColor(), "token", newToken(), "bot", (level == null ? Level.NORMAL : level).id));
+            }
+            case "botLevel" -> {
+                if (!isHost || game != null) { error(conn, "host_only"); return; }
+                int target = msg.get("seat") instanceof Number n ? n.intValue() : -1;
+                Level level = Level.of(msg.get("level"));
+                if (target < 0 || target >= seats.size() || seats.get(target).bot == null || level == null) { error(conn, "bad_param"); return; }
+                if (seats.get(target).bot == level) return;
+                commit(event("bot", "token", seats.get(target).token, "level", level.id));
             }
             case "start" -> {
                 if (!isHost || game != null) { error(conn, "host_only"); return; }
@@ -286,14 +324,14 @@ public final class Room implements Table {
             return;
         }
         // Nobody left to watch: wait rather than play a table of empty seats.
-        if (seats.stream().noneMatch(s -> s.online() && !s.out)) return;
+        if (deserted()) return;
         taskSeen.keySet().removeIf(t -> game.pending.stream().noneMatch(p -> p == t));
         int group = game.activeGroup();
         for (Game.Task t : List.copyOf(game.pending)) {
             if (t.group != group) continue;
             long seen = taskSeen.computeIfAbsent(t, k -> now);
             Seat s = seats.get(t.player);
-            boolean away = !s.online() && now - s.offlineSince > AWAY_GRACE_MS;
+            boolean away = s.bot == null && !s.online() && now - s.offlineSince > AWAY_GRACE_MS;
             boolean late = game.s.taskTimeout > 0 && now - seen > game.s.taskTimeout * 1000L;
             if (!s.out && !away && !late) continue;
             autoAct(t.player, game.autoAction(t, autoRng));
@@ -304,6 +342,70 @@ public final class Room implements Table {
             Map<String, Object> a = game.autoTurn(autoRng);
             if (a != null) autoAct(game.turnHolder(), a);
         }
+    }
+
+    /** Whether nobody is left to watch: no person online who is still in the game. */
+    private boolean deserted() { return seats.stream().noneMatch(s -> s.online() && !s.out); }
+
+    /**
+     * Called a few times a second: makes the next move of a computer player whose time has come, at most
+     * one per call. The move goes through the same door as a player's and is stored like one, so a
+     * restart replays it without thinking again. Like the timers, computers wait while nobody watches.
+     */
+    synchronized void playBots(long now) {
+        if (game == null || game.winner >= 0) return;
+        boolean paused = deserted();
+        for (int i = 0; i < seats.size(); i++) {
+            Seat s = seats.get(i);
+            if (s.bot == null || s.out) continue;
+            if (paused || !wanted(i)) { s.readyAt = 0; continue; }
+            if (s.readyAt == 0) s.readyAt = now + BOT_PAUSE_MS + autoRng.nextInt((int) BOT_PAUSE_MS);
+            if (now < s.readyAt) continue;
+            s.readyAt = 0;
+            if (botMove(i, s, now)) return;
+            // Its own offer is on the table: look again soon.
+            s.readyAt = now + 500;
+        }
+    }
+
+    /** Whether the game waits for this seat: a choice to make, its turn, or an offer to answer. */
+    private boolean wanted(int seat) {
+        if (!game.pending.isEmpty()) return game.activeTask(seat, null) != null;
+        if (game.turnHolder() == seat) return true;
+        for (Game.Offer o : game.offers)
+            if (!o.expired && o.from != seat && (o.to == -1 || o.to == seat) && !o.responses.containsKey(seat)) return true;
+        return false;
+    }
+
+    /**
+     * Lets a computer player move; false when it chose to wait. It is given only what a person in its
+     * seat would be sent. Should its move be refused, the seat makes the plainest legal move instead.
+     */
+    private boolean botMove(int seat, Seat s, long now) {
+        try {
+            if (s.brain == null) s.brain = new Brain(s.bot, game.s, autoRng.nextLong());
+            Map<String, Object> a = s.brain.decide(GameView.view(game, seat), now);
+            if (a == null) return false;
+            commit(event("act", "seat", seat, "a", a));
+            broadcast();
+        } catch (RuntimeException e) {
+            log.warn("Computer player's move refused in room {} ({}, turn {}): {}", code, game.phase, game.turnNo, e.toString());
+            Map<String, Object> a = plainMove(seat);
+            if (a != null) autoAct(seat, a);
+            else s.readyAt = now + 5 * BOT_PAUSE_MS;
+        }
+        return true;
+    }
+
+    /** The plainest move that keeps the game going for this seat, or null when nothing is asked of it. */
+    private Map<String, Object> plainMove(int seat) {
+        Game.Task t = game.activeTask(seat, null);
+        if (t != null) return game.autoAction(t, autoRng);
+        if (!game.pending.isEmpty()) return null;
+        for (Game.Offer o : game.offers)
+            if (!o.expired && o.from != seat && (o.to == -1 || o.to == seat) && !o.responses.containsKey(seat))
+                return new LinkedHashMap<>(Map.of("type", "respond", "id", o.id, "accept", false));
+        return game.turnHolder() == seat ? game.autoTurn(autoRng) : null;
     }
 
     /** An open offer's clock: from when the room first saw it. */
@@ -341,7 +443,7 @@ public final class Room implements Table {
     private boolean moveHost(long now) {
         if (seats.isEmpty()) return false;
         Seat h = seats.get(host);
-        if (!h.out && (h.online() || now - h.offlineSince < HOST_GRACE_MS)) return false;
+        if (!h.out && h.bot == null && (h.online() || now - h.offlineSince < HOST_GRACE_MS)) return false;
         for (Seat s : seats) {
             if (s != h && s.online() && !s.out) {
                 commit(event("host", "token", s.token));
@@ -360,7 +462,11 @@ public final class Room implements Table {
 
     private Map<String, Object> state(int seat) {
         List<Object> list = new ArrayList<>();
-        for (Seat s : seats) list.add(Map.of("name", s.name, "color", s.color, "online", s.online(), "out", s.out));
+        for (Seat s : seats) {
+            Map<String, Object> m = new LinkedHashMap<>(Map.of("name", s.name, "color", s.color, "online", s.bot != null || s.online(), "out", s.out));
+            if (s.bot != null) m.put("bot", s.bot.id);
+            list.add(m);
+        }
         Map<String, Object> room = new LinkedHashMap<>();
         room.put("code", code);
         room.put("host", host);
@@ -395,15 +501,12 @@ public final class Room implements Table {
         return m;
     }
 
-    /** A sample map for the chosen options, so the lobby can show what the board will look like. */
-    private List<Object> preview() {
+    /** A sample board for the chosen options, so the lobby can show the table people will play on. */
+    private Map<String, Object> preview() {
         int n = Math.max(3, seats.size());
         String key = Json.write(settings.toJson()) + n;
         if (!key.equals(previewKey)) {
-            Board b = MapGen.generate(settings, n, new Random(42));
-            List<Object> hexes = new ArrayList<>();
-            for (Board.Hex h : b.hexes) hexes.add(List.of(Math.round(h.x * 100) / 100.0, Math.round(h.y * 100) / 100.0, h.terrain));
-            preview = hexes;
+            preview = GameView.board(MapGen.generate(settings, n, new Random(42)));
             previewKey = key;
         }
         return preview;
@@ -416,6 +519,14 @@ public final class Room implements Table {
 
     static void error(Connection conn, String code) {
         conn.send(Json.write(Map.of("t", "error", "code", code)));
+    }
+
+    private String freeColor() {
+        return COLORS.stream().filter(c -> seats.stream().noneMatch(s -> s.color.equals(c))).findFirst().orElse("red");
+    }
+
+    private String botName() {
+        return BOT_NAMES.stream().filter(n -> seats.stream().noneMatch(s -> s.name.equalsIgnoreCase(n))).findFirst().orElse(BOT_NAMES.get(0));
     }
 
     private static String cleanName(String name, int idx) {

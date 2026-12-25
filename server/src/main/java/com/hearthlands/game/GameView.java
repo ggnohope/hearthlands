@@ -8,7 +8,7 @@ public final class GameView {
 
     public static Map<String, Object> view(Game g, int seat) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("board", board(g));
+        m.put("board", board(g.b));
         m.put("pieces", pieces(g));
         m.put("robber", g.robber);
         m.put("pirate", g.pirate);
@@ -41,8 +41,8 @@ public final class GameView {
         return m;
     }
 
-    private static Map<String, Object> board(Game g) {
-        Board b = g.b;
+    /** The board itself: hexes, corners, edges and what is printed on them. Fog stays fog. */
+    public static Map<String, Object> board(Board b) {
         List<Object> hexes = new ArrayList<>();
         for (Board.Hex h : b.hexes)
             hexes.add(obj("id", h.id, "x", h.x, "y", h.y, "t", h.terrain, "n", h.number, "home", h.home, "island", h.island));
@@ -183,8 +183,10 @@ public final class GameView {
         int active = g.activeGroup();
         List<Object> out = new ArrayList<>();
         for (Game.Task t : g.pending) {
-            Map<String, Object> m = obj("type", t.type, "player", t.player, "active", t.group == active);
+            Map<String, Object> m = obj("type", t.type, "player", t.player);
             m.putAll(t.data);
+            // After the task's own data: a knight waiting to be placed has an "active" of its own.
+            m.put("active", t.group == active);
             if (t.type.equals("give")) m.put("count", g.giveCount(t));
             // What a task reveals (an opponent's hand or progress cards) goes only to the chooser.
             if (t.player == seat && t.type.equals("take")) m.put("hand", g.players[t.num("from")].hand.toJson());

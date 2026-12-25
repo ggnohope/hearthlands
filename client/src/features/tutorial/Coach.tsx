@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { TutorialJ } from '../../shared/types';
 import { t, useLang } from '../../shared/i18n';
 import { leaveRoom, markLessonDone, startTutorial, tutorialOp, useStore } from '../../shared/net';
-import { NarratorPortrait } from '../../theme/art';
-import { useTheme } from '../../theme';
+import { NARRATOR_NAME, NarratorPortrait } from '../../art';
 import { GUIDE_CODES } from './codes';
 import { play } from '../../shared/sound';
 
@@ -13,7 +12,6 @@ import { play } from '../../shared/sound';
  */
 export default function Coach({ tut }: { tut: TutorialJ }) {
   const lang = useLang();
-  const theme = useTheme();
   const { error } = useStore();
   const [nudge, setNudge] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
@@ -47,7 +45,7 @@ export default function Coach({ tut }: { tut: TutorialJ }) {
       <header className="coach-head">
         <NarratorPortrait size={58} mood={mood} />
         <div className="coach-meta">
-          <span className="coach-name">{theme.narratorName[lang]}</span>
+          <span className="coach-name">{NARRATOR_NAME[lang]}</span>
           <b className="coach-lesson">{tut.title[lang]}</b>
           <span className="coach-step">
             {tut.done ? t('tut.done') : t('tut.step', { i: tut.step + 1, n: tut.steps })}

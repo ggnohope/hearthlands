@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GameJ, HexJ } from '../../shared/types';
 import { has, t } from '../../shared/i18n';
 
-/** What both boards (2D and 3D) know about the table without drawing it: details of a spot, and number tokens that trade places. */
+/** What the board knows about the table without drawing it: details of a spot, and number tokens that trade places. */
 
 export type SpotKind = 'vertex' | 'edge' | 'hex';
 export interface Feature { kind: SpotKind; id: number }

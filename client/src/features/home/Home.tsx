@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { t } from '../../shared/i18n';
 import { createRoom, joinRoom, roomFromUrl, savedName } from '../../shared/net';
 import { Prefs } from '../../shared/Prefs';
-import { Icon, ICONS } from '../game/Hud3D';
+import { useCan3D } from '../../board3d/quality';
+import { Icon, ICONS } from '../game/Hud';
 import Evening from './Evening';
 import Wordmark from './Wordmark';
 import './home.css';
@@ -11,6 +12,7 @@ export default function Home({ connected, onLearn, onRules }: { connected: boole
   const [name, setName] = useState(savedName());
   const [code, setCode] = useState(roomFromUrl() ?? '');
   const invited = !!roomFromUrl();
+  const can3D = useCan3D();
 
   return (
     <div className={`home${invited ? ' invited' : ''}`}>
@@ -50,6 +52,7 @@ export default function Home({ connected, onLearn, onRules }: { connected: boole
           <button className={invited ? 'primary big' : 'join'} disabled={!connected || !code.trim() || !name.trim()}>{t('home.join')}</button>
         </form>
         {!connected && <p className="hint home-offline" role="status">{t('home.offline')}</p>}
+        {connected && !can3D && <p className="hint home-offline home-no3d" role="alert">{t('no3d.why')}</p>}
       </section>
     </div>
   );

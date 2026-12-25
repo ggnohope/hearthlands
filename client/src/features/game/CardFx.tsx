@@ -112,7 +112,7 @@ export function CardReveal({ note, you, names, onDone }: { note: CardNote; you: 
     <div className="card-reveal" aria-live="polite">
       <div ref={ref} className={`card-reveal-card${note.k === 'cardLost' ? ' lost' : ''}`}>
         <p className="card-reveal-title">{title}</p>
-        <GameCard id={note.card} kind={note.kind} full />
+        <GameCard id={note.card} kind={note.kind} />
       </div>
     </div>
   );

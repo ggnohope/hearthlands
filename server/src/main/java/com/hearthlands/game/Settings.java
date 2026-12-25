@@ -22,8 +22,6 @@ public class Settings {
     public int taskTimeout = 90;
     /** Seconds a trade offer stays open before unanswered players count as declining; 0 = no limit. */
     public int offerTimeout = 30;
-    /** Look of the table (a client theme id), chosen by the host for everyone; "" = the client's default. */
-    public String theme = "";
 
     public int defaultTarget() {
         int t = seafarers ? MapGen.scenario(scenario).vp() : switch (tb()) {
@@ -61,13 +59,7 @@ public class Settings {
         s.taskTimeout = tt instanceof Number num ? Math.max(0, Math.min(600, num.intValue())) : 90;
         Object ot = m.get("offerTimeout");
         s.offerTimeout = ot instanceof Number num ? Math.max(0, Math.min(600, num.intValue())) : 30;
-        s.theme = cleanTheme(m.get("theme"));
         return s;
-    }
-
-    /** A theme id as the client names it (lower-case letters, digits, dashes), else "" for the default. */
-    public static String cleanTheme(Object v) {
-        return v instanceof String id && id.matches("[a-z][a-z0-9-]{0,23}") ? id : "";
     }
 
     private static boolean bool(Map<String, Object> m, String k) { return Boolean.TRUE.equals(m.get(k)); }
@@ -86,7 +78,6 @@ public class Settings {
         m.put("vpTarget", vpTarget);
         m.put("taskTimeout", taskTimeout);
         m.put("offerTimeout", offerTimeout);
-        m.put("theme", theme);
         m.put("target", target());
         m.put("defaultTarget", defaultTarget());
         return m;

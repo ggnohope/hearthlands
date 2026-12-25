@@ -1,8 +1,7 @@
-import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Bag, Res, StateMsg } from '../../shared/types';
 import { t } from '../../shared/i18n';
 import { act, kickPlayer } from '../../shared/net';
-import Board, { type BoardProps, type Ghost, type PickKind, type Targets } from './Board';
 import Dock, { CostIcons, type Mode } from './Dock';
 import { usePanels } from './usePanels';
 import { useGameAudio } from './useGameAudio';
@@ -14,21 +13,23 @@ import {
   TakeDialog, TakeProgressDialog, CaravanBidDialog,
   ProgressDiscardDialog, ProgressPickDialog, resOptions, TradeDialog, TwoResDialog, type TradeInit,
 } from './Dialogs';
-import { BarbarianChip, BarbarianPanel, DicePanel, ImprovementsPanel, LeaderChip, LogChat, LogChip, PlayersPanel, PlayerStrip, RecentLog } from './Panels';
+import { BarbarianChip, LeaderChip, LogChat, LogChip, RecentLog } from './Panels';
 import { useCoarsePointer, useLayout } from '../../shared/useLayout';
 import { activeTask, bagText, canAfford, COMMODITIES, COSTS, RESOURCES, TRACKS } from './rules';
-import { PLAYER_COLORS } from '../../theme/art';
-import { useTheme } from '../../theme';
+import { PLAYER_COLORS } from '../../art';
+import { useCan3D } from '../../board3d/quality';
+import type { BoardProps, Ghost, PickKind, Targets } from '../../board3d/types';
 import { RES } from '../../shared/types';
 import Coach from '../tutorial/Coach';
+import NoBoard from './NoBoard';
 import RobberPick, { type RobberPiece } from './RobberPick';
-import { BarbarianHud, Icon, ICONS, ImprovementsHud, LogBrief, Plaques, PlaqueStrip, Tray3D } from './Hud3D';
+import { BarbarianHud, DiceTray, Icon, ICONS, ImprovementsHud, LogBrief, Plaques, PlaqueStrip } from './Hud';
 import RulesQuick from '../rules/RulesQuick';
-import { DEFAULTS, MAX_PINS, PANELS, SMALL, setLayout, updatePhone, useLayoutPrefs, type DeskKey, type PanelId, type PhoneLayout } from './layout/store';
+import { DEFAULTS, PANELS, setLayout, updatePhone, useLayoutPrefs, type PanelId, type PhoneLayout } from './layout/store';
 import { DeskColumn, DragLabel, useDeskDrag } from './layout/Desk';
 import { Grip, PhoneEditor, Tray } from './layout/Phone';
 
-/** The 3D table loads on its own, so 2D tables never download it. */
+/** The board loads on its own, so the pages before a game never wait for it. */
 const Board3D = lazy(() => import('../../board3d/Board3D'));
 
 type Dialog =
@@ -54,8 +55,8 @@ export default function GameScreen({ state }: { state: StateMsg }) {
   const turn = g.turn;
   const me = g.me!;
   const [mode, setMode] = useState<Mode>({ k: 'idle' });
-  const d3 = useTheme().dim === '3d';
-  const panels = usePanels(d3);
+  const canShow = useCan3D();
+  const panels = usePanels();
   useGameAudio(g, you);
   const seatNames = room.seats.map((s) => s.name);
   const rollFx = useRollFx(g, you, seatNames);
@@ -106,12 +107,12 @@ export default function GameScreen({ state }: { state: StateMsg }) {
   useEffect(() => {
     if (drawer) setSeenChat(state.chat.length);
   }, [drawer, state.chat.length]);
-  /** 3D on a big screen: the log is three lines until opened. */
+  /** On a big screen the log is three lines until opened. */
   const [logOpen, setLogOpen] = useState(false);
   useEffect(() => {
     if (logOpen) setSeenChat(state.chat.length);
   }, [logOpen, state.chat.length]);
-  const unreadChat = compact || d3 ? state.chat.length - seenChat : 0;
+  const unreadChat = state.chat.length - seenChat;
   const scrolledTo = useRef('');
   useEffect(() => {
     const els: Element[] = [];
@@ -477,28 +478,22 @@ export default function GameScreen({ state }: { state: StateMsg }) {
   /** Whose move that is. */
   const litSeat = g.winner >= 0 ? g.winner : task ? you : g.pending.find((p) => p.active)?.player ?? holder;
   const onKick = isHost && g.winner < 0 ? (seat: number) => setDialog({ k: 'kick', seat }) : undefined;
-  const improve = { g, colors, names, canBuild, onImprove: (track: number) => act({ type: 'improve', track }) };
-  const hud3: Partial<Record<PanelId, ReactNode>> | null = d3
-    ? {
-      players: <Plaques g={g} room={room} you={you} onKick={onKick} say={compact ? undefined : { seat: litSeat, node: <div className={`status${yourMove ? ' mine' : ''}`} role="status">{statusLine}</div> }} />,
-      dice: undefined, // they lie in the tray
-      barbarian: g.ck ? <BarbarianHud g={g} /> : undefined,
-      improvements: g.ck ? <ImprovementsHud {...improve} /> : undefined,
-      ...(compact || logOpen ? {} : { log: <LogBrief g={g} room={room} chat={state.chat} you={you} onOpen={() => setLogOpen(true)} /> }),
-    }
-    : null;
   const panelNodes: Partial<Record<PanelId, ReactNode>> = {
-    players: <PlayersPanel g={g} room={room} you={you} onKick={onKick} />,
-    log: <LogChat g={g} room={room} chat={state.chat} you={you} />,
-    dice: turn.dice ? <DicePanel g={g} /> : undefined,
-    barbarian: g.ck ? <BarbarianPanel g={g} /> : undefined,
-    improvements: g.ck ? <ImprovementsPanel {...improve} /> : undefined,
+    players: (
+      <Plaques g={g} room={room} you={you} onKick={onKick}
+        say={compact ? undefined : { seat: litSeat, node: <div className={`status${yourMove ? ' mine' : ''}`} role="status">{statusLine}</div> }} />
+    ),
+    log: compact || logOpen
+      ? <LogChat g={g} room={room} chat={state.chat} you={you} />
+      : <LogBrief g={g} room={room} chat={state.chat} you={you} onOpen={() => setLogOpen(true)} />,
+    barbarian: g.ck ? <BarbarianHud g={g} /> : undefined,
+    improvements: g.ck
+      ? <ImprovementsHud g={g} colors={colors} names={names} canBuild={canBuild} onImprove={(track) => act({ type: 'improve', track })} />
+      : undefined,
     note: notes.length ? <section className="panel note">{notes.map((n) => <p key={n}>{n}</p>)}</section> : undefined,
-    ...hud3,
   };
   const present = new Set<PanelId>(PANELS.filter((id) => panelNodes[id]));
-  const deskKey: DeskKey = d3 ? 'desk3' : 'desk';
-  const desk = useDeskDrag(prefs, present, deskKey);
+  const desk = useDeskDrag(prefs, present);
   useEffect(() => {
     if (!editing) return;
     const key = (e: KeyboardEvent) => e.key === 'Escape' && setEditing(false);
@@ -509,11 +504,10 @@ export default function GameScreen({ state }: { state: StateMsg }) {
     if (tut) setEditing(false);
   }, [tut]);
 
-  // Desk: two columns. A left column holding only small panels (dice, notes) floats over the board.
-  const deskLeft = prefs[deskKey].left.filter((id) => present.has(id));
-  const deskRight = prefs[deskKey].right.filter((id) => present.has(id));
-  const leftFloats = !editing && !d3 && deskLeft.every((id) => SMALL.has(id));
-  const leftColumn = !compact && !leftFloats && (editing || !d3 || deskLeft.length > 0);
+  // Desk: two columns.
+  const deskLeft = prefs.desk.left.filter((id) => present.has(id));
+  const deskRight = prefs.desk.right.filter((id) => present.has(id));
+  const leftColumn = !compact && (editing || deskLeft.length > 0);
   const sideColumn = !compact && (editing || deskRight.length > 0 || !!tut);
 
   // Phones.
@@ -535,16 +529,15 @@ export default function GameScreen({ state }: { state: StateMsg }) {
     document.querySelector(`[data-drawer="${drawerTarget}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     setDrawerTarget(null);
   }, [drawer, drawerTarget]);
-  const pins = phone.pinned.filter((id) => !(d3 && id === 'dice')).slice(0, MAX_PINS).map((id) => {
+  const pins = phone.pinned.map((id) => {
     switch (id) {
-      case 'dice': return panelNodes.dice ? <Fragment key={id}>{panelNodes.dice}</Fragment> : null;
       case 'barbarian': return <BarbarianChip key={id} g={g} onOpen={() => openDrawer('barbarian')} />;
       case 'leader': return <LeaderChip key={id} g={g} room={room} you={you} onOpen={() => openDrawer('players')} />;
       case 'log': return <LogChip key={id} g={g} room={room} onOpen={() => openDrawer('log')} />;
     }
     return null;
   });
-  const pinnable = new Set<string>([...(present.has('dice') ? ['dice'] : []), ...(g.ck ? ['barbarian'] : []), 'leader', 'log']);
+  const pinnable = new Set<string>([...(g.ck ? ['barbarian'] : []), 'leader', 'log']);
   const handMini = compact && !tut && phone.handMini && mode.k === 'idle' && turn.phase !== 'setup';
 
   const board: BoardProps = {
@@ -559,7 +552,6 @@ export default function GameScreen({ state }: { state: StateMsg }) {
       <svg viewBox="0 0 20 20" width={18} height={18} aria-hidden="true">
         <path d="M3 4 Q7 2.5 10 4.5 Q13 2.5 17 4 V16 Q13 14.5 10 16.5 Q7 14.5 3 16 Z M10 4.5 V16.5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" />
       </svg>
-      {!compact && <span>{t('rules.button')}</span>}
     </button>
   );
   const customizeBtn = !tut && (
@@ -573,27 +565,26 @@ export default function GameScreen({ state }: { state: StateMsg }) {
   );
 
   return (
-    <div className={`game${d3 ? ' d3' : ''} layout-${layout}${leftColumn ? ' has-left' : ''}${!compact && !sideColumn ? ' no-side' : ''}${tut ? ' tutorial' : ''}${drawer ? ' drawer-open' : ''}${editing ? ' editing' : ''}`}
+    <div className={`game layout-${layout}${leftColumn ? ' has-left' : ''}${tut ? ' tutorial' : ''}${drawer ? ' drawer-open' : ''}${editing ? ' editing' : ''}`}
       style={gameStyle}>
       <header className="topbar">
         {editing && !compact ? (
           <div className="panel layout-bar" role="status">
             <span>{t('lay.hint')}</span>
-            <button className="mini" onClick={() => setLayout({ ...saved, [deskKey]: DEFAULTS[deskKey] })}>{t('lay.reset')}</button>
+            <button className="mini" onClick={() => setLayout({ ...saved, desk: DEFAULTS.desk })}>{t('lay.reset')}</button>
             <button className="mini primary" onClick={() => setEditing(false)}>{t('lay.done')}</button>
           </div>
-        ) : (!d3 || compact) && (
-          <div className={`status${yourMove ? ' mine' : ''}`} role="status" style={d3 ? { ['--pc' as string]: PLAYER_COLORS[colors[litSeat]] } : undefined}>{statusLine}</div>
+        ) : compact && (
+          <div className={`status${yourMove ? ' mine' : ''}`} role="status" style={{ ['--pc' as string]: PLAYER_COLORS[colors[litSeat]] }}>{statusLine}</div>
         )}
-        {!compact && d3 && (
+        {!compact && (
           <button className="icon-btn log-btn" aria-pressed={logOpen} aria-expanded={logOpen} onClick={() => setLogOpen(!logOpen)} aria-label={t(logOpen ? 'hud.closeLog' : 'hud.openLog')} data-tip={t(logOpen ? 'hud.closeLog' : 'hud.openLog')}>
             <Icon d={ICONS.chat} />
             {unreadChat > 0 && <span className="unread">{unreadChat}</span>}
           </button>
         )}
-        {!compact && !d3 && <SoundToggles />}
         {!compact && rulesBtn}
-        {!compact && d3 && <SoundToggles />}
+        {!compact && <SoundToggles />}
         {!compact && customizeBtn}
         {compact && (
           <button className={`drawer-btn${drawer ? ' on' : ''}`} aria-expanded={drawer} aria-label={t('ui.more')} onClick={() => setDrawerOpen(!drawer)}>
@@ -603,9 +594,7 @@ export default function GameScreen({ state }: { state: StateMsg }) {
           </button>
         )}
       </header>
-      {compact && (d3
-        ? <PlaqueStrip g={g} room={room} you={you} lit={litSeat} onOpen={() => setDrawerOpen(true)} />
-        : <PlayerStrip g={g} room={room} you={you} onOpen={() => setDrawerOpen(true)} />)}
+      {compact && <PlaqueStrip g={g} room={room} you={you} lit={litSeat} onOpen={() => setDrawerOpen(true)} />}
       {leftColumn && (
         <DeskColumn col="left" className="left" ids={deskLeft} panels={panelNodes} editing={editing} drag={desk.drag} onGrip={desk.grip}
           onStep={(id, dir) => desk.step(id, { left: deskLeft, right: deskRight }, dir)} />
@@ -613,16 +602,13 @@ export default function GameScreen({ state }: { state: StateMsg }) {
       <main className="table">
         {leftColumn && !editing && <div className="splitter v left-split" data-tip={t('ui.resize')} {...panels.handle('left')} />}
         {sideColumn && !editing && <div className="splitter v side-split" data-tip={t('ui.resize')} {...panels.handle('side')} />}
-        {d3 ? (
+        {canShow ? (
           <Suspense fallback={<div className="board-wrap b3"><p className="b3-wait" role="status">{t('b3.loading')}</p></div>}>
             <Board3D {...board} />
           </Suspense>
-        ) : <Board {...board} />}
-        {d3 && compact && <Tray3D g={g} />}
+        ) : <NoBoard />}
+        {compact && <DiceTray g={g} />}
         {rollFx.notice && <div key={rollFx.notice.id} className={`fx-notice ${rollFx.notice.tone}`} role="status">{rollFx.notice.text}</div>}
-        {!compact && leftFloats && deskLeft.length > 0 && (
-          <div className="float-left">{deskLeft.map((id) => <Fragment key={id}>{panelNodes[id]}</Fragment>)}</div>
-        )}
         {compact && (panelNodes.note || pins.some(Boolean)) && (
           <div className="float-left">
             {pins}
@@ -720,7 +706,7 @@ export default function GameScreen({ state }: { state: StateMsg }) {
             </span>
           </div>
           {editing && (
-            <PhoneEditor pinned={phone.pinned} unseen={d3 ? 'dice' : undefined} drawer={phone.drawer} present={new Set<string>([...present, ...pinnable])}
+            <PhoneEditor pinned={phone.pinned} drawer={phone.drawer} present={new Set<string>([...present, ...pinnable])}
               onPins={(p) => setPhone({ pinned: p })} onOrder={(d) => setPhone({ drawer: d })}
               onReset={() => setLayout(updatePhone(saved, phoneKey, DEFAULTS[phoneKey]))} onDone={() => setEditing(false)} />
           )}
@@ -742,9 +728,8 @@ export default function GameScreen({ state }: { state: StateMsg }) {
         setupShip={setupShip}
         setSetupShip={setSetupShip}
         held={rollFx.held}
-        d3={d3}
-        tray={d3 && !compact}
-        pocket={d3 && compact && !tut}
+        tray={!compact}
+        pocket={compact && !tut}
         heldCards={cardFx.held}
         mini={handMini}
         onFold={compact && !tut ? (m) => setPhone({ handMini: m }) : undefined}

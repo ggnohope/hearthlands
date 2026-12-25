@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import type { ModeJ, StateMsg } from './types';
+import type { BotLevel, ModeJ, StateMsg } from './types';
 import { t } from './i18n';
-import { preferredTheme } from '../theme';
 
 interface Store {
   connected: boolean;
@@ -236,6 +235,14 @@ export function kickPlayer(seat: number) {
   send({ t: 'kick', seat });
 }
 
+/** Host only, before the start: seats a computer player, or changes how well one plays. */
+export function addBot() {
+  send({ t: 'addBot', level: 'normal' });
+}
+export function setBotLevel(seat: number, level: BotLevel) {
+  send({ t: 'botLevel', seat, level });
+}
+
 export function leaveRoom() {
   const code = store.state?.room.code;
   send({ t: 'leave' });
@@ -251,7 +258,7 @@ export function loadTutorials() {
 
 export function startTutorial(lesson: string) {
   tutorialLesson = lesson;
-  send({ t: 'tutorial', lesson, name: savedName() || t('tut.learner'), theme: preferredTheme().id });
+  send({ t: 'tutorial', lesson, name: savedName() || t('tut.learner') });
 }
 
 export function tutorialOp(op: 'next' | 'answer' | 'demo' | 'restart', extra: Record<string, unknown> = {}) {

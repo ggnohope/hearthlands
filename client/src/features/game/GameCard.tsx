@@ -1,5 +1,5 @@
 import { t } from '../../shared/i18n';
-import { CardArt, TrackGlyph, TRACK_COLORS } from '../../theme/art';
+import { CardArt, TrackGlyph, TRACK_COLORS } from '../../art';
 import { progTrack } from './cards';
 import { TRACKS } from './rules';
 
@@ -16,8 +16,6 @@ interface Props {
   onClick?: () => void;
   /** Tutorial target name (data-tut). */
   tut?: string;
-  /** Show the whole effect text instead of two lines (rules pages, choosers). */
-  full?: boolean;
   /** Extra line under the effect, e.g. how many copies are in the deck. */
   note?: string;
   /** Why the card would do nothing now (shown in the tooltip of a greyed-out card). */
@@ -29,14 +27,14 @@ interface Props {
  * effect. A button when it can be clicked, otherwise a plain block (rules pages). On phones the
  * effect text hides and the tooltip (long press) carries it.
  */
-export default function GameCard({ id, kind, count = 1, fresh, disabled, onClick, tut, full, note, why }: Props) {
+export default function GameCard({ id, kind, count = 1, fresh, disabled, onClick, tut, note, why }: Props) {
   const track = kind === 'progress' ? progTrack(id) : null;
   const color = track ? TRACK_COLORS[TRACKS.indexOf(track)] : DEV_COLOR;
   const name = t(`${kind === 'dev' ? 'dev' : 'prog'}.${id}`);
   const desc = t(`${kind === 'dev' ? 'devd' : 'progd'}.${id}`);
   const tip = [why ? `${t('ui.cantPlay')}: ${why}` : '', name, desc, track ? t(`track.${track}`) : t('ui.devCard'), fresh ? t('ui.newCard') : '']
     .filter(Boolean).join('\n');
-  const cls = `gcard${full ? ' full' : ''}${fresh ? ' fresh' : ''}${why ? ' blocked' : ''}`;
+  const cls = `gcard${fresh ? ' fresh' : ''}${why ? ' blocked' : ''}`;
   const body = (
     <>
       <span className="gcard-medal"><CardArt id={id} size={30} /></span>

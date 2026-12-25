@@ -8,7 +8,7 @@ import { Renderer, type Item } from './renderer';
 /**
  * Renders the small pictures the interface uses for cards, buttons and icons, from the same models as the
  * board. Not part of the game: open /?studio, or run scripts/render-sprites.mjs, which saves every picture
- * to src/theme/diorama/img.
+ * to src/art/img.
  */
 
 interface Shot {

@@ -20,14 +20,11 @@ final class TutorialRoom implements Table {
 
     private final Lesson lesson;
     private final String name;
-    /** The look the learner picked for this lesson; fixed for the whole lesson. */
-    private final String theme;
     private TutorialSession session;
     private Connection conn;
 
-    TutorialRoom(Connection conn, Lesson lesson, String name, String theme) {
+    TutorialRoom(Connection conn, Lesson lesson, String name) {
         this.conn = conn;
-        this.theme = theme;
         this.lesson = lesson;
         this.name = name == null || name.isBlank() ? "Bạn" : name.strip().substring(0, Math.min(18, name.strip().length()));
         this.session = new TutorialSession(lesson);
@@ -92,9 +89,7 @@ final class TutorialRoom implements Table {
         room.put("code", "");
         room.put("host", 0);
         room.put("seats", seats);
-        Map<String, Object> settings = new LinkedHashMap<>(lesson.settingsJson());
-        settings.put("theme", theme);
-        room.put("settings", settings);
+        room.put("settings", lesson.settingsJson());
         room.put("started", true);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("t", "state");

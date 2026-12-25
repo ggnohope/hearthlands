@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Browser check of the whole interface: home, rules book, gallery, lobby and real games at desktop
-// (1440x900), phone portrait (390x844) and phone landscape (844x390), in both looks and both languages.
-// One browser tab plays a seat; the other seats are bots over WebSocket. Along the way it exercises
-// the rules reference, layout customization (drag and drop on desktop, board resize, tray, pins and
-// the folded hand on phones), the robber/pirate choice (through the pirate lesson), a built bridge
-// (through the rivers lesson), dropped and dead sockets, a second tab, removing players and a table
-// that is gone, the private card effects (a stolen card, a bought card shown before it joins the
-// hand), the volume sliders and the trade offer timer, the 3D table (on software graphics), and checks that nothing scrolls sideways and that the page logs no errors.
+// Browser check of the whole interface: home, rules book, lobby and real games at desktop (1440x900),
+// phone portrait (390x844) and phone landscape (844x390), in both languages. One browser tab plays a seat;
+// the other seats are scripts over WebSocket, or the game's own computer players. Along the way it
+// exercises the rules reference, layout customization (drag and drop on desktop, board resize, tray, pins
+// and the folded hand on phones), the robber/pirate choice (through the pirate lesson), a built bridge
+// (through the rivers lesson), dropped and dead sockets, a second tab, removing players and a table that is
+// gone, the private card effects (a stolen card, a bought card shown before it joins the hand), the volume
+// sliders, the trade offer timer, the board by mouse, keyboard and touch, a browser without WebGL, and a
+// whole game against computer players. It checks that nothing scrolls sideways and that the page logs no
+// errors. The board is drawn on software graphics at its lightest, so this says nothing about speed.
 // Screenshots go to the output folder.
 //
 //   1. Start the server:      cd server && ./mvnw spring-boot:run
@@ -14,7 +16,8 @@
 //   3. Install Playwright once, without touching package.json:
 //        cd client && npm i --no-save playwright && npx playwright install chromium
 //   4. node scripts/ui-check.mjs [client=http://localhost:5173] [out=<tmp>/hearthlands-ui-check]
-//      ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx,offer,3d runs a subset; a failed step leaves a FAILED-*.png screenshot.
+//      ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx,offer,board,bots runs a subset; a failed step
+//      leaves a FAILED-*.png screenshot. The game against computer players takes about ten minutes.
 //
 // Needs Node 22+ (global WebSocket). Exits 1 if any check failed; every failure is listed at the end.
 
@@ -72,7 +75,7 @@ async function shot(page, name) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// ---------------------------------------------------------------------------------- bots
+// ---------------------------------------------------------------------------------- scripted players
 
 class Bot {
   constructor(name) {
@@ -101,7 +104,11 @@ class Bot {
 /** Lets the test read the tab's latest server state and send on its socket. */
 function captureSocket() {
   const Orig = window.WebSocket;
-  window.__hl = { state: null, ws: null };
+  window.__hl = { state: null, ws: null, flew: false };
+  // Cards in flight are gone again before a slow machine has taken its next look.
+  new MutationObserver((ms) => {
+    if (ms.some((m) => [...m.addedNodes].some((n) => n.matches?.('.fly, .fly-layer')))) window.__hl.flew = true;
+  }).observe(document, { childList: true, subtree: true });
   window.WebSocket = class extends Orig {
     constructor(...args) {
       super(...args);
@@ -126,6 +133,7 @@ async function newTab(browser, view, lang) {
   await context.addInitScript((l) => {
     if (!sessionStorage.getItem('ui-check')) {
       localStorage.setItem('hl.lang', l);
+      localStorage.setItem('hl.3d.quality', 'low');
       localStorage.removeItem('hl.layout');
       sessionStorage.setItem('ui-check', '1');
     }
@@ -180,6 +188,7 @@ async function checkHome(browser, view, lang) {
   const page = await newTab(browser, view, lang);
   await page.goto(base + '/');
   await page.locator('.home-card').waitFor();
+  check(await page.locator('.home-no3d').count() === 0, 'nothing says 3D is missing');
   await shot(page, `home-${view}-${lang}`);
   await noSideScroll(page, `home ${view}`);
   await page.locator('.learn-btns button').nth(1).click();
@@ -210,13 +219,6 @@ async function checkHome(browser, view, lang) {
   check(rendered === ids.length && ids.length === 11, `all ${ids.length} modes render (${rendered})`);
   await page.locator('.learn-head button').first().click();
   check(await page.locator('.home-card').isVisible(), 'back from rules book to home');
-  if (view === 'desk') {
-    await page.goto(base + '/?gallery');
-    await page.waitForTimeout(400);
-    await shot(page, `gallery-${lang}`);
-    await page.evaluate(() => document.querySelector('.gallery-cards')?.scrollIntoView());
-    await shot(page, `gallery-cards-${lang}`);
-  }
   check(page.errors.length === 0, `no page errors (${page.errors.slice(0, 2).join(' | ')})`);
   await page.context().close();
 }
@@ -286,6 +288,9 @@ async function startGame(browser, { label, lang, players, settings }) {
   return { page, bots };
 }
 
+/** The buttons at the top right: log, rules, sound, layout. */
+const topButton = (page, which) => page.locator('.topbar .icon-btn:not(.log-btn, .sound-btn)').nth(which === 'rules' ? 0 : 1);
+
 async function checkDesk(page, label, ck, tabsWanted) {
   console.log(`  desk (${label})`);
   await page.setViewportSize(VIEWS.desk);
@@ -295,15 +300,16 @@ async function checkDesk(page, label, ck, tabsWanted) {
   await noSideScroll(page, `${label} desk`);
   check(await page.locator('.player .stat').count() > 0, 'player cards show stat chips');
   if (ck) {
-    check(await page.locator('.player .tbadge').count() >= 3, 'player cards show track badges');
+    const built = (await tabState(page)).game.players.filter((p) => p.impr?.some(Boolean)).length;
+    check(await page.locator('.player .tbadge').count() === built * 3, `track badges for the players who have improved something (${built})`);
     check(await page.locator('.impr-track').count() === 3, 'improvements panel has three tracks');
-    check(await page.locator('.impr-steps li').count() === 15, 'improvements panel shows 15 buildings');
+    check(await page.locator('.impr-track .pips i').count() === 15, 'improvements panel shows 3 x 5 levels');
   }
-  const handCards = await page.locator('.play-cards .gcard').count();
+  const handCards = await page.locator('.play-cards .hcard').count();
   console.log(`       (${handCards} cards in hand)`);
 
   await attempt('rules reference', async () => {
-    await page.locator('.topbar .icon-btn').first().click();
+    await topButton(page, 'rules').click();
     await page.locator('.rules-quick').waitFor();
     const tabs = await page.locator('.rq-tabs button').count();
     check(tabs === tabsWanted, `rules reference shows only this table's modes (${tabs} tabs, want ${tabsWanted})`);
@@ -314,11 +320,11 @@ async function checkDesk(page, label, ck, tabsWanted) {
   }, page);
 
   await attempt('customize layout (drag and drop)', async () => {
-    await page.locator('.topbar .icon-btn').nth(1).click();
+    await topButton(page, 'customize').click();
     await page.locator('.layout-bar').waitFor();
-    check(await page.locator('.slot.editing').count() >= 3, 'every panel gets a drag bar');
+    check(await page.locator('.slot.editing').count() >= (ck ? 4 : 2), 'every panel gets a drag bar');
     await shot(page, `customize-${label}-desk`);
-    const from = await center(page.locator('.slot[data-slot=dice] .slot-grip'));
+    const from = await center(page.locator('.left .slot[data-slot=players] .slot-grip'));
     const target = await center(page.locator('.side .slot[data-slot=log] .slot-grip'));
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
@@ -327,12 +333,10 @@ async function checkDesk(page, label, ck, tabsWanted) {
     await shot(page, `customize-dragging-${label}-desk`);
     await page.mouse.up();
     const prefs = await layoutPrefs(page);
-    check(prefs?.desk.right.indexOf('dice') === prefs?.desk.right.indexOf('log') - 1, `dice dropped above the log (${prefs?.desk.right.join(',')})`);
+    check(prefs?.desk.right.indexOf('players') === prefs?.desk.right.indexOf('log') - 1, `players dropped above the log (${prefs?.desk.right.join(',')})`);
     // Arrow buttons move a panel too.
-    await page.locator('.slot[data-slot=dice] .slot-bar button').nth(2).click();
-    check((await layoutPrefs(page)).desk.left.includes('dice'), 'the arrow button moves dice back to the left column');
-    await page.locator('.slot[data-slot=players] .slot-bar button').nth(2).click();
-    check((await layoutPrefs(page)).desk.left.includes('players'), 'players moved to the left column');
+    await page.locator('.slot[data-slot=log] .slot-bar button').nth(2).click();
+    check((await layoutPrefs(page)).desk.left.includes('log'), 'the arrow button moves the log to the left column');
     await page.locator('.layout-bar button.primary').click();
     await page.waitForTimeout(200);
     await shot(page, `customized-${label}-desk`);
@@ -340,12 +344,12 @@ async function checkDesk(page, label, ck, tabsWanted) {
     await page.reload();
     await page.locator('.game').waitFor();
     await page.waitForTimeout(800);
-    check(await page.locator('.left [data-slot=players]').count() === 1, 'custom layout survives a reload');
-    await page.locator('.topbar .icon-btn').nth(1).click();
+    check(await page.locator('.side [data-slot=players]').count() === 1, 'custom layout survives a reload');
+    await topButton(page, 'customize').click();
     await page.locator('.layout-bar button').first().click();
     await page.locator('.layout-bar button.primary').click();
     const reset = await layoutPrefs(page);
-    check(reset.desk.right.join() === 'players,log', 'reset puts the panels back');
+    check(reset.desk.left.join() === 'players,improvements,note' && reset.desk.right.join() === 'barbarian,log', 'reset puts the panels back');
   }, page);
 }
 
@@ -393,7 +397,11 @@ async function checkTall(page, label) {
     await page.locator('.phone-editor').waitFor();
     await page.locator('.pin-toggle', { hasText: /Nhật ký|Log/ }).click();
     const leader = page.locator('.pin-toggle', { hasText: /dẫn đầu|Leader/ });
-    check(await leader.isDisabled(), 'a third pin is refused (two at most)');
+    const ship = page.locator('.pin-toggle', { hasText: /man rợ|barbarian/i });
+    if (await ship.count()) {
+      await ship.click();
+      check(await leader.isDisabled(), 'a third pin is refused (two at most)');
+    }
     await page.locator('.order-list li').first().locator('button').nth(1).click();
     await shot(page, `phone-editor-${label}-tall`);
     await page.locator('.phone-editor .modal-actions button.primary').click();
@@ -482,8 +490,10 @@ async function checkPirate(browser, view, lang) {
   await page.locator('[data-tut=pick-pirate]').click();
   check(await page.locator('.robber-pick').count() === 0, 'choice closes after picking');
   check(await page.locator('.status-btn').isVisible(), 'status bar offers Change');
-  const hexes = await page.locator('.target-hex').count();
+  await page.locator('.b3-stage.ready').waitFor({ timeout: 90000 });
+  const hexes = await page.locator('.b3-keys button').count();
   check(hexes > 0, `pirate targets light up (${hexes} tiles)`);
+  await page.waitForTimeout(1200);
   await shot(page, `pirate-targets-${view}-${lang}`);
   await page.locator('.status-btn').click();
   check(await page.locator('.robber-pick').isVisible(), 'Change brings the choice back');
@@ -493,7 +503,7 @@ async function checkPirate(browser, view, lang) {
 
 // ---------------------------------------------------------------------------------- bridge
 
-// A built bridge must stay a bridge on the board (it used to come back from the server as a road).
+// A built bridge must stay a bridge on the board (it used to come back from the server as a road); look at the screenshot.
 async function checkBridge(browser, view, lang) {
   console.log(`\nBridge, rivers lesson (${view}, ${lang})`);
   const page = await newTab(browser, view, lang);
@@ -516,15 +526,12 @@ async function checkBridge(browser, view, lang) {
     return false;
   }, 'the bridge step', 60000).catch((e) => check(false, e.message));
   if (!reached) return page.context().close();
-  const before = await page.locator('.bridge-piece').count();
   await tabSend(page, { t: 'tut', op: 'demo' }); // the lesson builds the bridge
   const sent = await until(async () => (await tabState(page))?.game?.pieces?.edges?.some((e) => e.t === 'bridge'), 'a bridge in the state', 10000)
     .catch(() => false);
   check(!!sent, 'server sends the built bridge as a bridge');
-  await page.waitForTimeout(400);
-  const after = await page.locator('.bridge-piece').count();
-  check(after === before + 1, `board draws the bridge (${before} -> ${after})`);
-  if (after > 0) await page.locator('.bridge-piece').first().scrollIntoViewIfNeeded();
+  await page.locator('.b3-stage.ready').waitFor({ timeout: 90000 });
+  await page.waitForTimeout(2500); // the bridge drops into place
   await shot(page, `bridge-${view}-${lang}`);
   check(page.errors.length === 0, `no page errors (${page.errors.slice(0, 2).join(' | ')})`);
   await page.context().close();
@@ -562,7 +569,7 @@ async function checkFx(browser, view, lang) {
   await until(() => page.evaluate(() => window.__hl.ws?.readyState === 1), 'socket');
 
   // Bramble robs you, then you rob a rival: each side is told what moved, and the card flies.
-  const seen = { gain: '', loss: '', fly: false };
+  const seen = { gain: '', loss: '' };
   await playLesson(page, 'base-robber', async () => {
     for (const tone of ['gain', 'loss']) {
       if (seen[tone]) continue;
@@ -572,11 +579,10 @@ async function checkFx(browser, view, lang) {
         await shot(page, `fx-${tone}-${view}-${lang}`);
       }
     }
-    if (!seen.fly && await page.locator('.fly').count()) seen.fly = true;
   });
   check(/Bramble/.test(seen.loss), `the robbed player is told who took what ("${seen.loss}")`);
   check(!!seen.gain, `the thief is told what they took ("${seen.gain}")`);
-  check(seen.fly, 'the stolen card flies between the two players');
+  check(await page.evaluate(() => window.__hl.flew), 'the stolen card flies between the two players');
 
   // A bought card is shown large first and joins the hand when it lands.
   const card = { title: '', name: '', slot: false, before: 0 };
@@ -585,11 +591,11 @@ async function checkFx(browser, view, lang) {
     card.title = await page.locator('.card-reveal-title').innerText();
     card.name = await page.locator('.card-reveal .gcard-text b').innerText();
     card.slot = await page.locator('.dock [data-fx="card-slot"]').count() === 1;
-    card.before = await page.locator('.play-cards .gcard').count();
+    card.before = await page.locator('.play-cards .hcard').count();
     await shot(page, `fx-card-${view}-${lang}`);
     await until(async () => !(await page.locator('.card-reveal').count()), 'the card to land', 6000).catch((e) => check(false, e.message));
-    card.after = await page.locator('.play-cards .gcard').count();
-    card.inHand = (await page.locator('.play-cards .gcard-text b').allInnerTexts()).includes(card.name);
+    card.after = await page.locator('.play-cards .hcard').count();
+    card.inHand = (await page.locator('.play-cards .hcard b').allInnerTexts()).includes(card.name);
     card.slotGone = await page.locator('.dock [data-fx="card-slot"]').count() === 0;
   });
   check(!!card.title, `a bought card is shown before it joins the hand ("${card.title}": ${card.name})`);
@@ -606,7 +612,7 @@ async function checkVolume(browser, view, lang) {
   const page = await newTab(browser, view, lang);
   await page.goto(base + '/');
   await page.locator('.home-card').waitFor();
-  await page.locator('.vol-btn').first().click();
+  await page.locator('.sound-btn').first().click();
   const pop = page.locator('.vol-pop');
   await pop.waitFor();
   check(await pop.locator('input[type=range]').count() === 2, 'two sliders: effects and music');
@@ -615,12 +621,12 @@ async function checkVolume(browser, view, lang) {
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('hl.sound') || '{}'));
   check(saved.musicVol === 0.3 && saved.music === true, `music volume is remembered (${JSON.stringify(saved)})`);
   check(saved.sfx === false, 'effects at zero count as off');
-  check(await page.locator('.sound-toggles button').first().getAttribute('aria-pressed') === 'false', 'the effects button shows them off');
+  check(await pop.locator('.vol-row button').first().getAttribute('aria-pressed') === 'false', 'the effects switch shows them off');
   const box = await pop.boundingBox();
   check(box && box.x >= 0 && box.x + box.width <= VIEWS[view].width, 'the sliders fit on screen');
   await shot(page, `volume-${view}-${lang}`);
   await noSideScroll(page, `volume ${view}`);
-  await page.locator('.sound-toggles button').first().click();
+  await pop.locator('.vol-row button').first().click();
   const back = await page.evaluate(() => JSON.parse(localStorage.getItem('hl.sound') || '{}'));
   check(back.sfx === true && back.sfxVol > 0, `switching effects on again restores a volume (${back.sfxVol})`);
   await page.keyboard.press('Escape');
@@ -640,7 +646,7 @@ const heldBy = (state) => Object.entries(state.game.me.hand).find(([r, n]) => n 
 
 async function checkOffer(browser) {
   const SECS = 15;
-  const { page, bots } = await startGame(browser, { label: 'offer', lang: 'vi', players: 3, settings: { theme: 'flat', offerTimeout: SECS } });
+  const { page, bots } = await startGame(browser, { label: 'offer', lang: 'vi', players: 3, settings: { offerTimeout: SECS } });
   console.log('\nTrade offer timer (desk, vi)');
   check((await tabState(page)).room.settings.offerTimeout === SECS, `the host's choice is kept (${SECS}s)`);
   const [yes, quiet] = bots;
@@ -742,7 +748,7 @@ async function checkConnection(browser) {
   }
 
   // A game: the tab is the host (seat 0) on its own turn.
-  const { page, bots } = await startGame(browser, { label: 'conn', lang: 'vi', players: 3, settings: { theme: 'fantasy' } });
+  const { page, bots } = await startGame(browser, { label: 'conn', lang: 'vi', players: 3, settings: {} });
   const you = (await tabState(page)).you;
   const code = (await tabState(page)).room.code;
 
@@ -799,10 +805,10 @@ async function checkConnection(browser) {
   await until(async () => { const g = (await tabState(page)).game; return g.turn.current === s1 && !g.pending.length; }, 'the dropped player\'s turn', 20000);
   await page.waitForTimeout(300);
   check((await page.locator('.status-text').textContent()).includes('Bot1'), 'status says whose return it waits for');
-  check(await page.locator('.status .status-btn').isVisible(), 'host gets Remove in the status bar');
+  check(await page.locator('.status-btn').isVisible(), 'host gets Remove in the status bar');
   check(await page.locator(`.player[data-seat="${s1}"] .kick-btn`).isVisible(), 'and on the player card');
   await shot(page, 'conn-waiting');
-  await page.locator('.status .status-btn').click();
+  await page.locator('.status-btn').click();
   check(await page.locator('.modal[role=dialog]').isVisible(), 'removing asks first');
   await shot(page, 'conn-kick-confirm');
   await page.locator('.modal .modal-actions button.primary').click();
@@ -833,55 +839,42 @@ async function checkConnection(browser) {
   await page.context().close();
 }
 
-// ---------------------------------------------------------------------------------- the 3D table
+// ---------------------------------------------------------------------------------- the board
 
 /**
- * The look is chosen in the lobby and stays for the whole game; the 3D board starts, takes keyboard and touch, and comes
- * back after the graphics context is lost. `flat` is a browser without WebGL: the same 3D table shows there in 2D.
- * Runs on software graphics, so it says nothing about speed.
+ * The board starts, takes keyboard and touch, and comes back after the graphics context is lost. `flat` is a browser
+ * without WebGL: it says what is wrong on every page, and its seat still plays.
  */
-async function check3D(browser, flat) {
-  console.log('\n3D table (desk and phone, vi)');
-  const light = (page) => page.context().addInitScript(() => {
-    localStorage.setItem('hl.3d.force', '1');
-    localStorage.setItem('hl.3d.quality', 'low');
-  });
+async function checkBoard(browser, flat) {
+  console.log('\nThe board (desk and phone, vi)');
   const page = await newTab(browser, 'desk', 'vi');
-  await light(page);
   await page.goto(base + '/');
-  check(await page.locator('.home-scene.live').waitFor({ timeout: 60000 }).then(() => true, () => false), 'home: the island is drawn live');
-  await shot(page, '3d-home');
   await page.locator('input[name=nickname]').fill('Tester');
   await page.locator('.home-card button.primary').first().click();
   const room = await until(async () => (await tabState(page))?.room?.code, 'room');
-  const look = async () => (await tabState(page)).room.settings.theme;
-  check(await until(async () => (await look()) === 'diorama', 'the first look').catch(() => false), 'lobby: 3D is chosen from the start');
-  for (const id of ['fantasy', 'diorama']) {
-    await page.locator(`.look:has(input[value=${id}])`).click();
-    check(await until(async () => (await look()) === id, id, 5000).catch(() => false), `lobby: the host can choose ${id}`);
-  }
-  await shot(page, '3d-lobby');
-  await noSideScroll(page, '3D lobby');
+  check(await page.locator('.table-view.live').waitFor({ timeout: 60000 }).then(() => true, () => false), 'lobby: the table is drawn live');
+  await shot(page, 'board-lobby');
+  await noSideScroll(page, 'lobby');
 
   // A guest on a phone and one whose browser has no WebGL.
   const phone = await newTab(browser, 'tall', 'vi');
-  await light(phone);
   const plain = await newTab(flat, 'desk', 'vi');
   for (const [p, name] of [[phone, 'Phone'], [plain, 'Plain']]) {
     await p.goto(`${base}/?room=${room}`);
+    if (p === plain) check(await p.locator('.home-no3d').isVisible(), 'without WebGL the home page says so');
     await p.locator('input[name=nickname]').fill(name);
     await p.locator('.home-card button.primary').first().click();
     await p.locator('.lobby').waitFor();
   }
-  check(await phone.locator('.look input:not(:disabled)').count() === 0, 'lobby: a guest sees the look but cannot change it');
-  await shot(phone, '3d-lobby-phone');
+  check(await plain.locator('.table-warn').isVisible(), 'and so does the lobby, beside a still picture of a table');
+  await shot(plain, 'board-lobby-no-webgl');
+  await shot(phone, 'board-lobby-phone');
   await tabSend(page, { t: 'settings', settings: { ...(await tabState(page)).room.settings, taskTimeout: 30 } });
   await tabSend(page, { t: 'start' });
   for (const p of [page, phone]) await p.locator('.b3-stage.ready').waitFor({ timeout: 90000 });
-  check(await page.locator('.look, .looks').count() === 0, 'in the game there is no way to switch the look');
-  await plain.locator('svg.board').waitFor({ timeout: 10000 });
-  check(await plain.evaluate(() => document.documentElement.dataset.theme) === 'fantasy', 'without WebGL the same table shows in 2D');
-  await shot(plain, '3d-table-in-2d');
+  await plain.locator('.no-board').waitFor({ timeout: 10000 });
+  check(await plain.locator('.no-board button').isVisible(), 'in the game a message with a retry button stands where the board would be');
+  await shot(plain, 'board-no-webgl');
 
   // The opening: the desk seat by keyboard, the phone by touch, the plain one over its socket.
   const seats = [page, phone, plain];
@@ -901,19 +894,19 @@ async function check3D(browser, flat) {
       const [x, y] = spots.find(([a, b]) => a > 60 && a < 330 && b > 180 && b < 560) ?? spots[0];
       await p.touchscreen.tap(x, y);
       await p.locator('.b3-ask').waitFor({ timeout: 15000 });
-      if (i < 3) await shot(p, '3d-phone-ask');
+      if (i < 3) await shot(p, 'board-phone-ask');
       check(JSON.stringify((await tabState(p)).game.turn) === JSON.stringify(g.turn), 'phone: the first tap only shows the piece');
       await p.locator('.b3-ask .primary').click();
     }
     await until(async () => JSON.stringify((await tabState(page)).game.turn) !== JSON.stringify(g.turn), 'the piece is placed', 30000);
   }
   check((await tabState(page)).game.turn.phase === 'roll', 'keyboard and touch place every opening piece');
-  await shot(page, '3d-game');
-  await noSideScroll(page, '3D desk');
-  await fitsScreen(page, '3D desk');
-  await noSideScroll(phone, '3D phone');
-  await fitsScreen(phone, '3D phone');
-  await shot(phone, '3d-game-phone');
+  await shot(page, 'board-game');
+  await noSideScroll(page, 'board desk');
+  await fitsScreen(page, 'board desk');
+  await noSideScroll(phone, 'board phone');
+  await fitsScreen(phone, 'board phone');
+  await shot(phone, 'board-game-phone');
   await page.evaluate(() => document.querySelector('.b3-canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
   await page.waitForTimeout(500);
   check(await page.locator('.b3-stage.ready').waitFor({ timeout: 90000 }).then(() => true, () => false), 'the board comes back after the graphics context is lost');
@@ -923,13 +916,100 @@ async function check3D(browser, flat) {
   }
 }
 
+// ---------------------------------------------------------------------------------- computer players
+
+/** One person and three computer players, from the lobby to the last point; the tab's own turns are played plainly. */
+async function checkBots(browser, view, lang) {
+  console.log(`\nA game against computer players (${view}, ${lang})`);
+  const small = view !== 'desk';
+  const page = await newTab(browser, view, lang);
+  await page.goto(base + '/');
+  await page.locator('input[name=nickname]').fill('Tester');
+  await page.locator('.home-card button.primary').first().click();
+  await until(async () => (await tabState(page))?.room?.code, 'room');
+  const seats = async () => (await tabState(page)).room.seats;
+  for (let n = 2; n <= 5; n++) {
+    await page.locator('.add-bot').click();
+    await until(async () => (await seats()).length === n, `computer player ${n - 1}`);
+  }
+  check((await seats()).slice(1).every((x) => x.bot === 'normal' && x.online), 'four computer players join at the Normal level');
+  check(new Set((await seats()).map((x) => x.color)).size === 5 && new Set((await seats()).map((x) => x.name)).size === 5, 'each with its own colour and name');
+  // The level, and taking one away.
+  if (small) {
+    await page.locator('.lobby-chips li').nth(1).locator('button').click();
+    await page.locator('.bot-sheet .option').first().click();
+    await until(async () => (await seats())[1].bot === 'easy', 'the Easy level');
+    await shot(page, `bots-sheet-${view}`);
+    await page.locator('.bot-sheet .modal-actions .primary').click();
+    await page.locator('.lobby-chips li').nth(4).locator('button').click();
+    await page.locator('.bot-sheet .modal-actions button:not(.primary)').click();
+  } else {
+    await page.locator('.bot-level').first().locator('button').first().click();
+    await until(async () => (await seats())[1].bot === 'easy', 'the Easy level');
+    await page.locator('.bot-remove').last().click();
+  }
+  check(await until(async () => (await seats()).length === 4, 'one less', 5000).catch(() => false), 'a computer player can be taken away');
+  await page.waitForTimeout(400);
+  await shot(page, `bots-lobby-${view}`);
+  await noSideScroll(page, `lobby with computer players ${view}`);
+  await tabSend(page, { t: 'settings', settings: { ...(await tabState(page)).room.settings, taskTimeout: 15, offerTimeout: 15 } });
+  await page.locator('.primary.big, .lobby-sticky .primary').first().click();
+  await until(async () => (await tabState(page)).game, 'game start');
+  const you = (await tabState(page)).you;
+  check(await page.locator(small ? '.strip .robot, .strip .bot-crest' : '.plaque .robot').count() >= 3, 'every computer player is marked as one');
+
+  const plainMove = (g) => {
+    const L = g.legal;
+    if (g.turn.phase === 'setup') {
+      return g.turn.setupStep === 'settlement' ? { type: 'build', what: g.turn.setupKind, vertex: L.setupVertices[0] } : { type: 'build', what: 'road', edge: L.roads[0] };
+    }
+    if (g.turn.phase === 'roll') return { type: 'roll' };
+    const can = (cost) => Object.entries(cost).every(([r, n]) => (g.me.hand[r] ?? 0) >= n);
+    if (L.cities?.length && can({ grain: 2, ore: 3 })) return { type: 'build', what: 'city', vertex: L.cities[0] };
+    if (L.settlements?.length && can({ brick: 1, lumber: 1, wool: 1, grain: 1 })) return { type: 'build', what: 'settlement', vertex: L.settlements[0] };
+    if (!L.settlements?.length && L.roads?.length && can({ brick: 1, lumber: 1 })) return { type: 'build', what: 'road', edge: L.roads[0] };
+    return { type: 'endTurn' };
+  };
+  const seen = { trade: false, turns: new Set(), offered: 0 };
+  const t0 = Date.now();
+  let last = '', stuck = 0;
+  while (Date.now() - t0 < 25 * 60000) {
+    const st = await tabState(page), g = st.game;
+    if (g.winner >= 0) break;
+    seen.turns.add(g.turn.current);
+    const offer = g.offers.find((o) => o.from !== you);
+    if (offer && !seen.trade) {
+      seen.trade = true;
+      await page.waitForTimeout(300);
+      if (await page.locator('.offer').count()) {
+        check(await page.locator('.offer .bot-tag, .offer .robot').count() > 0, 'an offer from a computer player says so');
+        await shot(page, `bots-offer-${view}`);
+      }
+    }
+    const sig = JSON.stringify([g.turn, g.log.at(-1)?.id, g.pending.length]);
+    stuck = sig === last ? stuck + 1 : 0;
+    last = sig;
+    if (stuck > 400) throw new Error(`nothing moves: ${sig}`);
+    if (g.turn.current === you && !g.pending.length) await tabSend(page, { t: 'act', a: plainMove(g) });
+    if (Math.floor((Date.now() - t0) / 60000) > seen.offered) await shot(page, `bots-game-${view}-${++seen.offered}`);
+    await sleep(120);
+  }
+  const g = (await tabState(page)).game;
+  check(g.winner >= 0, `the game is played to its end (${((Date.now() - t0) / 60000).toFixed(1)} minutes)`);
+  check(seen.turns.size === 4, 'every seat had its turns');
+  await page.waitForTimeout(1500);
+  await shot(page, `bots-over-${view}`);
+  check(await page.locator('.final li').count() === 4, 'the result lists all four');
+  check(page.errors.length === 0, `no page errors (${page.errors.slice(0, 2).join(' | ')})`);
+  await page.context().close();
+}
+
 // ---------------------------------------------------------------------------------- run
 
-// ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx,offer,3d runs a subset.
+// ONLY=home,base,ck-sea,six,pirate,bridge,connection,fx,offer,board,bots runs a subset.
 const only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null;
 const want = (name) => !only || only.has(name);
-// The 2D checks run without WebGL, where the 3D table is shown in 2D too.
-const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const t0 = Date.now();
 try {
   if (want('home')) {
@@ -937,9 +1017,9 @@ try {
     await checkHome(browser, 'tall', 'en');
     await checkHome(browser, 'wide', 'vi');
   }
-  if (want('base')) await checkGame(browser, { label: 'base', lang: 'vi', players: 3, tabs: 0, settings: { theme: 'fantasy' } });
-  if (want('ck-sea')) await checkGame(browser, { label: 'ck-sea', lang: 'en', players: 4, tabs: 3, settings: { theme: 'flat', citiesKnights: true, seafarers: true, scenario: 'newShores' } });
-  if (want('six')) await checkGame(browser, { label: 'six', lang: 'en', players: 6, tabs: 3, settings: { theme: 'fantasy', fishermen: true, specialBuild: false } });
+  if (want('base')) await checkGame(browser, { label: 'base', lang: 'vi', players: 3, tabs: 0, settings: {} });
+  if (want('ck-sea')) await checkGame(browser, { label: 'ck-sea', lang: 'en', players: 4, tabs: 3, settings: { citiesKnights: true, seafarers: true, scenario: 'newShores' } });
+  if (want('six')) await checkGame(browser, { label: 'six', lang: 'en', players: 6, tabs: 3, settings: { fishermen: true, specialBuild: false } });
   if (want('pirate')) {
     await checkPirate(browser, 'desk', 'en');
     await checkPirate(browser, 'tall', 'vi');
@@ -953,9 +1033,13 @@ try {
     await checkVolume(browser, 'desk', 'vi');
     await checkVolume(browser, 'tall', 'en');
   }
-  if (want('3d')) {
-    const gl = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-    await check3D(gl, browser).finally(() => gl.close());
+  if (want('board')) {
+    const flat = await chromium.launch({ args: ['--disable-3d-apis'] });
+    await checkBoard(browser, flat).finally(() => flat.close());
+  }
+  if (want('bots')) {
+    await checkBots(browser, 'desk', 'vi');
+    await checkBots(browser, 'tall', 'en');
   }
 } catch (e) {
   check(false, `run stopped: ${e.message}`);

@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import type { BoardProps } from '../features/game/Board';
 import { describe, harborAt, harborText, oddsOf, tilesAround, useTokenSwap, yields, yieldText } from '../features/game/boardInfo';
 import { reducedMotion } from '../features/game/RollFx';
 import { t } from '../shared/i18n';
-import { ResIcon } from '../theme/art';
+import { ResIcon } from '../art';
 import { Engine, type Feature, type Hit } from './engine';
 import { refuse3D, startTier, useQuality } from './quality';
+import type { BoardProps } from './types';
 import './board3d.css';
 
 /**
- * The table in 3D. Takes the same props as the 2D Board and calls the same handlers, so nothing above it knows
- * which one is shown. The picture fills the window behind the panels; the board is fitted to the space they leave.
+ * The table in 3D. The picture fills the window behind the panels; the board is fitted to the space they leave.
  */
 
 const LONG_PRESS = 450;

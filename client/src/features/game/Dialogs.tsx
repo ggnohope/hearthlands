@@ -4,13 +4,20 @@ import { t } from '../../shared/i18n';
 import { act, send } from '../../shared/net';
 import { play } from '../../shared/sound';
 import { Die } from './Panels';
-import { PLAYER_COLORS, RES_COLORS, ResIcon, TrackGlyph, TRACK_COLORS } from '../../theme/art';
-import { getTheme } from '../../theme';
-import { Crest } from './Hud3D';
+import { PLAYER_COLORS, RES_COLORS, ResIcon, TrackGlyph, TRACK_COLORS } from '../../art';
+import { Robot, SeatCrest } from './Hud';
 import GameCard from './GameCard';
 import { bagTotal, COMMODITIES, RESOURCES, TRACKS } from './rules';
 
-export function Modal({ title, children, onClose, wide, className = '' }: { title: string; children: ReactNode; onClose?: () => void; wide?: boolean; className?: string }) {
+export function Modal({ title, mark, children, onClose, wide, className = '' }: {
+  title: string;
+  /** Shown beside the title: whose dialog this is. */
+  mark?: ReactNode;
+  children: ReactNode;
+  onClose?: () => void;
+  wide?: boolean;
+  className?: string;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -35,7 +42,7 @@ export function Modal({ title, children, onClose, wide, className = '' }: { titl
   return (
     <div className="modal-back" onClick={onClose}>
       <div ref={box} tabIndex={-1} className={`modal${wide ? ' wide' : ''} ${className}`.trim()} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <h2>{title}</h2>
+        {mark ? <header className="modal-head">{mark}<h2>{title}</h2></header> : <h2>{title}</h2>}
         {children}
       </div>
     </div>
@@ -181,14 +188,10 @@ export const resOptions = (types: Res[]): ChoiceOption[] =>
   types.map((r) => ({ id: r, label: t(`res.${r}`), icon: <ResIcon r={r} size={30} />, color: RES_COLORS[r] }));
 
 export const playerOptions = (room: RoomJ, seats: number[]): ChoiceOption[] =>
-  seats.map((s) => {
-    const { name, color } = room.seats[s];
-    // The 3D look's player colours are deep: the mark carries them, the name stays on paper.
-    return getTheme().dim === '3d' ? { id: s, label: name, icon: <Crest color={color} size={44} /> } : { id: s, label: name, color: PLAYER_COLORS[color], icon: <span className="chip big" /> };
-  });
+  seats.map((s) => ({ id: s, label: room.seats[s].name, icon: <SeatCrest seat={room.seats[s]} size={44} /> }));
 
-/** The 3D look keeps dark words on light cards. */
-const trackTint = (i: number) => (getTheme().dim === '3d' ? `color-mix(in srgb, ${TRACK_COLORS[i]} 52%, #fff6e2)` : TRACK_COLORS[i]);
+/** A track's colour, light enough for dark words. */
+const trackTint = (i: number) => `color-mix(in srgb, ${TRACK_COLORS[i]} 52%, #fff6e2)`;
 
 export function ProgressPickDialog({ g }: { g: GameJ }) {
   return (
@@ -209,7 +212,7 @@ function CardChooser({ title, hint, cards, onPick }: { title: string; hint?: str
     <Modal title={title} wide>
       {hint && <p>{hint}</p>}
       <div className="gcard-grid">
-        {cards.map((c, i) => <GameCard key={`${i}:${c}`} id={c} kind="progress" full onClick={() => onPick(c)} />)}
+        {cards.map((c, i) => <GameCard key={`${i}:${c}`} id={c} kind="progress" onClick={() => onPick(c)} />)}
       </div>
     </Modal>
   );
@@ -462,6 +465,7 @@ export function OffersPanel({ g, room, you, onCounter }: { g: GameJ; room: RoomJ
           <div key={o.id} className={`panel offer${canRespond || mine ? '' : ' muted'}`} style={{ ['--pc' as string]: PLAYER_COLORS[room.seats[o.from].color] }}>
             <p className="offer-title">
               {t('dlg.offerTo', { p: mine ? t('dlg.youSubject') : name(o.from), to: o.to === -1 ? t('dlg.everyone') : o.to === you ? t('lobby.you') : name(o.to) })}
+              {room.seats[o.from].bot && <span className="tag bot-tag"><Robot size={14} />{t('bot.tag')}</span>}
               {o.replyTo >= 0 && <span className="tag">{t('dlg.counterTag')}</span>}
               {!o.ok && <span className="tag warn">{t('dlg.stale')}</span>}
               {o.expired && <span className="tag">{t('dlg.expired')}</span>}
@@ -578,7 +582,7 @@ export function GameOver({ g, room, you }: { g: GameJ; room: RoomJ; you: number 
       <ol className="final">
         {order.map((p) => (
           <li key={p.seat} style={{ ['--pc' as string]: PLAYER_COLORS[room.seats[p.seat].color] }}>
-            <span className="chip" /> {room.seats[p.seat].name} <b>{p.totalVP ?? p.vp}</b>
+            <span className="chip" /> {room.seats[p.seat].name} {room.seats[p.seat].bot && <Robot />} <b>{p.totalVP ?? p.vp}</b>
           </li>
         ))}
       </ol>

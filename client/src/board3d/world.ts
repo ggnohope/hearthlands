@@ -118,6 +118,12 @@ export class World {
     this.fixed = this.fixtures();
   }
 
+  /** Frees what this table put on the graphics card, when another one takes its place. */
+  dispose() {
+    for (const m of [...this.meshes.values(), ...this.faces.values(), ...this.chunks.values()]) if (m) this.R.free(m);
+    this.R.g.deleteTexture(this.water.sdf);
+  }
+
   // ------------------------------------------------------------------ meshes and pictures
 
   mesh(key: string, make: () => Geo): Mesh {

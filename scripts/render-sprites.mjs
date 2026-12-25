@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Redraws the pictures the 3D look uses for cards, buttons and icons (client/src/theme/diorama/img/*.webp)
+// Redraws the pictures the interface uses for cards, buttons and icons (client/src/art/img/*.webp)
 // from the board's own models, and the still pictures of the title screen (names dusk and dusk-tall,
 // client/src/features/home/img). Run it after changing a model in client/src/board3d/models.
 //
@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const base = (process.argv[2] || 'http://localhost:5173').replace(/\/+$/, '');
 const only = process.argv.slice(3);
-const out = path.join(here, '../client/src/theme/diorama/img');
+const out = path.join(here, '../client/src/art/img');
 mkdirSync(out, { recursive: true });
 
 function loadPlaywright() {

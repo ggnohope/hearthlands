@@ -2,15 +2,11 @@ import { useEffect, useState } from 'react';
 import { t, useLang } from '../../shared/i18n';
 import { lessonsDone, loadTutorials, startTutorial, useStore } from '../../shared/net';
 import { Prefs } from '../../shared/Prefs';
-import { NarratorPortrait } from '../../theme/art';
-import { setPreferredTheme, usePreferredTheme, useTheme } from '../../theme';
-import LookChooser from '../../theme/LookChooser';
+import { NARRATOR_NAME, NarratorPortrait } from '../../art';
 
 /** Every mode with its lessons in order; finished lessons are ticked (remembered per browser). */
 export default function TutorialMenu({ onBack, initial }: { onBack: () => void; initial?: string }) {
   const lang = useLang();
-  const theme = useTheme();
-  const look = usePreferredTheme();
   const { tutorials, connected } = useStore();
   const [done] = useState(lessonsDone);
   const [open, setOpen] = useState<string | null>(initial ?? null);
@@ -36,13 +32,9 @@ export default function TutorialMenu({ onBack, initial }: { onBack: () => void; 
         <NarratorPortrait size={96} mood="happy" />
         <div>
           <h1 className="wordmark small">{t('tut.menu')}</h1>
-          <p className="speech"><b>{theme.narratorName[lang]}:</b> {t('tut.intro')}</p>
+          <p className="speech"><b>{NARRATOR_NAME[lang]}:</b> {t('tut.intro')}</p>
         </div>
       </div>
-      <section className="panel learn-theme">
-        <h2>{t('look.learn')}</h2>
-        <LookChooser value={look.id} onPick={setPreferredTheme} />
-      </section>
       {!tutorials && <p className="hint learn-loading">{t('tut.loading')}</p>}
       <div className="modes">
         {tutorials?.map((m) => {

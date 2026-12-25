@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
 import { t, useLang } from '../../shared/i18n';
-import { Bridge, CardArt, Camel, Barbarian, City, Knight, PathKnight, Pirate, PLAYER_COLORS, ResIcon, Road, Robber, Settlement, Ship, TrackGlyph } from '../../theme/art';
+import { CardArt, Pic, ResIcon, TrackGlyph } from '../../art';
+import { PIECE_SPRITES, SPRITES } from '../../art/sprites';
 import GameCard from '../game/GameCard';
 import { DEV_COUNT, progTrack, PROGRESS_COUNT, type DevId, type ProgressId } from '../game/cards';
 import type { ArtRef, ModeRules, Txt } from './content';
@@ -10,7 +10,22 @@ export const useTx = () => {
   return (s: Txt) => s[lang];
 };
 
-const C = PLAYER_COLORS.orange;
+/** Pictures of the board's pieces: the part of the drawing shown, the picture and its size. */
+const PIECES: Record<string, [viewBox: string, href: string, size: number]> = {
+  settlement: ['-20 -28 40 40', PIECE_SPRITES.settlement.orange, 40],
+  city: ['-26 -34 52 50', PIECE_SPRITES.city.orange, 50],
+  cityWall: ['-26 -34 52 50', PIECE_SPRITES.wall.orange, 50],
+  metro: ['-28 -44 56 60', PIECE_SPRITES.city.orange, 50],
+  road: ['-30 -30 60 60', PIECE_SPRITES.road.orange, 56],
+  ship: ['-24 -24 48 48', PIECE_SPRITES.ship.orange, 42],
+  bridge: ['-26 -26 52 52', PIECE_SPRITES.bridge.orange, 100],
+  knight: ['-22 -24 44 44', PIECE_SPRITES.knight.orange, 44],
+  pathKnight: ['-22 -24 44 44', PIECE_SPRITES.knight.orange, 40],
+  robber: ['-32 -40 64 68', SPRITES.robber, 56],
+  pirate: ['-32 -40 64 68', SPRITES.pirate, 60],
+  camel: ['-26 -28 52 52', SPRITES.camel, 46],
+  barbarian: ['-26 -30 52 52', SPRITES.barbarian, 40],
+};
 
 /** The board piece, resource or glyph a rules entry is about, in a square box. */
 export function RuleArt({ art, size = 40 }: { art: ArtRef; size?: number }) {
@@ -25,23 +40,8 @@ export function RuleArt({ art, size = 40 }: { art: ArtRef; size?: number }) {
       </svg>
     );
   }
-  const piece: Record<string, [string, ReactNode]> = {
-    settlement: ['-20 -28 40 40', <Settlement c={C} />],
-    city: ['-26 -34 52 50', <City c={C} />],
-    cityWall: ['-26 -34 52 50', <City c={C} wall />],
-    metro: ['-28 -44 56 60', <City c={C} metro="trade" />],
-    road: ['-30 -30 60 60', <Road c={C} x1={-18} y1={18} x2={18} y2={-18} />],
-    ship: ['-24 -24 48 48', <Ship c={C} />],
-    bridge: ['-26 -26 52 52', <Bridge c={C} />],
-    knight: ['-22 -24 44 44', <Knight c={C} level={2} active />],
-    pathKnight: ['-22 -24 44 44', <PathKnight c={C} />],
-    robber: ['-32 -40 64 68', <Robber />],
-    pirate: ['-32 -40 64 68', <Pirate />],
-    camel: ['-26 -28 52 52', <Camel />],
-    barbarian: ['-26 -30 52 52', <Barbarian />],
-  };
-  const [vb, node] = piece[art.id] ?? piece.settlement;
-  return <svg viewBox={vb} width={size} height={size} aria-hidden="true" className="rule-piece">{node}</svg>;
+  const [vb, href, s] = PIECES[art.id] ?? PIECES.settlement;
+  return <svg viewBox={vb} width={size} height={size} aria-hidden="true" className="rule-piece"><Pic href={href} size={s} /></svg>;
 }
 
 /** The components a mode adds, as a list of art + name + count + what it does. */
@@ -83,7 +83,7 @@ export function Cards({ m, players }: { m: ModeRules; players?: number }) {
             } else {
               note = t('rules.copies', { n: PROGRESS_COUNT[id as ProgressId] });
             }
-            return <GameCard key={id} id={id} kind={g.kind} full note={note} />;
+            return <GameCard key={id} id={id} kind={g.kind} note={note} />;
           })}
         </div>
         </section>

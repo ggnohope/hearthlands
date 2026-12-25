@@ -1,6 +1,5 @@
 package com.hearthlands.lobby;
 
-import com.hearthlands.game.Settings;
 import com.hearthlands.tutorial.Lesson;
 import com.hearthlands.tutorial.Lessons;
 
@@ -52,6 +51,19 @@ public class Lobby {
         }
     }
 
+    /** Computer players: often enough for their moves to come at an easy, uneven pace. */
+    @Scheduled(fixedRate = 250, timeUnit = TimeUnit.MILLISECONDS)
+    void playBots() {
+        long now = System.currentTimeMillis();
+        for (Room r : rooms.values()) {
+            try {
+                r.playBots(now);
+            } catch (RuntimeException e) {
+                log.warn("Computer player error in room {}: {}", r.code, e.toString());
+            }
+        }
+    }
+
     @Scheduled(fixedRate = 10, initialDelay = 10, timeUnit = TimeUnit.MINUTES)
     void cleanup() {
         long now = System.currentTimeMillis();
@@ -78,7 +90,7 @@ public class Lobby {
                 if (lesson == null) { Room.error(conn, "no_lesson"); return; }
                 TutorialRoom t;
                 try {
-                    t = new TutorialRoom(conn, lesson, msg.get("name") instanceof String s ? s : null, Settings.cleanTheme(msg.get("theme")));
+                    t = new TutorialRoom(conn, lesson, msg.get("name") instanceof String s ? s : null);
                 } catch (RuntimeException e) {
                     log.warn("Tutorial {} could not start: {}", lesson.id, e.toString());
                     Room.error(conn, "tut_broken");

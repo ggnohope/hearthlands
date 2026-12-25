@@ -1,5 +1,6 @@
 import { t } from '../../shared/i18n';
-import { Pirate, Robber } from '../../theme/art';
+import { Pic } from '../../art';
+import { SPRITES } from '../../art/sprites';
 
 export type RobberPiece = 'robber' | 'pirate';
 
@@ -14,7 +15,7 @@ export default function RobberPick({ onPick }: { onPick: (p: RobberPiece) => voi
       <div className="rp-options">
         {(['robber', 'pirate'] as const).map((p) => (
           <button key={p} className="rp-option" data-tut={`pick-${p}`} onClick={() => onPick(p)}>
-            <svg viewBox="-32 -40 64 68" width={46} height={46} aria-hidden="true">{p === 'robber' ? <Robber /> : <Pirate />}</svg>
+            <svg viewBox="-32 -40 64 68" width={46} height={46} aria-hidden="true"><Pic href={SPRITES[p]} size={p === 'robber' ? 56 : 60} /></svg>
             <span>
               <b>{t(`rp.${p}`)}</b>
               <small>{t(`rp.${p}Hint`)}</small>

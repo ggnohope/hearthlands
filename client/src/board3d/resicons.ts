@@ -1,4 +1,4 @@
-import { SPRITES } from '../theme/diorama/sprites';
+import { SPRITES } from '../art/sprites';
 
 /** The goods pictures as loaded images, for the signs drawn on the board. */
 export const ResIcons: Record<string, HTMLImageElement> = {};

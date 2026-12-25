@@ -1,15 +1,14 @@
 import type { ReactNode } from 'react';
-import type { ChatJ, GameJ, RoomJ } from '../../shared/types';
+import type { ChatJ, GameJ, LogJ, RoomJ, SeatJ } from '../../shared/types';
 import { t } from '../../shared/i18n';
-import { CardArt, PLAYER_COLORS, ResIcon, TRACK_COLORS, TrackGlyph } from '../../theme/art';
-import { PIECE_SPRITES, SPRITES, type PieceSprite } from '../../theme/diorama/sprites';
+import { CardArt, PLAYER_COLORS, ResIcon, TRACK_COLORS, TrackGlyph } from '../../art';
+import { PIECE_SPRITES, SPRITES, type PieceSprite } from '../../art/sprites';
 import { progTrack } from './cards';
-import { Crown, handTip } from './Panels';
 import { logText, TRACK_COMMODITY, TRACKS } from './rules';
 
 /**
- * What floats around the 3D table. Same facts, tooltips and hooks (data-seat, data-tut, data-res) as the 2D panels,
- * laid out for a picture that fills the window: sea-dark plaques, big painted cards, one marigold button.
+ * What floats around the table, laid out for a picture that fills the window: sea-dark plaques, big painted cards,
+ * one marigold button. Lessons and tests find things by data-tut, data-seat and data-res.
  */
 
 const MARK: Record<string, JSX.Element> = {
@@ -40,10 +39,49 @@ export function Crest({ color, size = 26, inverse }: { color: string; size?: num
   );
 }
 
+/** The mark of a computer player. */
+export function Robot({ size = 15 }: { size?: number }) {
+  return (
+    <svg className="robot" viewBox="0 0 24 24" width={size} height={size} fill="currentColor" role="img" aria-label={t('bot.player')}>
+      <path
+        fillRule="evenodd"
+        d="M12 2.2 a1.7 1.7 0 0 1 .9 3.1 V6.6 H17 a3.6 3.6 0 0 1 3.6 3.6 v5.6 a3.6 3.6 0 0 1 -3.6 3.6 H7 a3.6 3.6 0 0 1 -3.6 -3.6 v-5.6 A3.6 3.6 0 0 1 7 6.6 h4.1 V5.3 A1.7 1.7 0 0 1 12 2.2 Z M8.7 10.7 a1.9 1.9 0 1 0 .01 0 Z M15.3 10.7 a1.9 1.9 0 1 0 .01 0 Z"
+      />
+    </svg>
+  );
+}
+
+/** A seat's mark: a player's crest, with a robot on its corner when the computer plays it. */
+export function SeatCrest({ seat, size = 26, inverse }: { seat: SeatJ; size?: number; inverse?: boolean }) {
+  const crest = <Crest color={seat.color} size={size} inverse={inverse} />;
+  if (!seat.bot) return crest;
+  return (
+    <span className="bot-crest">
+      {crest}
+      <i>
+        <Robot size={Math.round(size * 0.55)} />
+      </i>
+    </span>
+  );
+}
+
 /** A piece in a player's colour, as painted for buttons and cards. */
 export const piecePic = (what: PieceSprite, color: string) => PIECE_SPRITES[what][color] ?? PIECE_SPRITES[what].red;
 
 const turnSeatOf = (g: GameJ) => (g.turn.phase === 'specialBuild' ? g.turn.sbCurrent : g.turn.current);
+
+function handTip(p: GameJ['players'][number], ck: boolean) {
+  if (p.handLimit === undefined) return `${t('ui.cards')}: ${p.cards}`;
+  return [t('ui.handLimit', { n: p.cards, max: p.handLimit }), ck ? t('ui.handLimitCk') : ''].filter(Boolean).join('\n');
+}
+
+function Crown({ size = 12 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 12" width={size} height={size * 0.75} aria-hidden="true" className="crown">
+      <path d="M1 11 V3 L5 6.5 L8 1 L11 6.5 L15 3 V11 Z" fill="#f2c443" stroke="#3e3326" strokeWidth={1.4} strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 interface PlaquesProps {
   g: GameJ;
@@ -79,8 +117,15 @@ export function Plaques({ g, room, you, say, onKick }: PlaquesProps) {
             style={{ ['--pc' as string]: PLAYER_COLORS[seat.color] }}
           >
             <div className="player-head">
-              <Crest color={seat.color} size={lit ? 30 : 26} inverse={lit} />
-              <span className="pname">{seat.name}</span>
+              <SeatCrest seat={seat} size={lit ? 30 : 26} inverse={lit} />
+              {seat.bot ? (
+                <span className="bot-name">
+                  <span className="pname">{seat.name}</span>
+                  <em className="pyou">({t('bot.tag')})</em>
+                </span>
+              ) : (
+                <span className="pname">{seat.name}</span>
+              )}
               {p.seat === you && <em className="pyou">({t('lobby.you')})</em>}
               {seat.out ? <span className="offline out">{t('ui.out')}</span> : !seat.online && <span className="offline">{t('ui.offline')}</span>}
               {busy.has(p.seat) && (
@@ -88,7 +133,7 @@ export function Plaques({ g, room, you, say, onKick }: PlaquesProps) {
                   …
                 </span>
               )}
-              {onKick && p.seat !== you && !seat.out && (
+              {onKick && p.seat !== you && !seat.out && !seat.bot && (
                 <button
                   className="kick-btn"
                   onClick={() => onKick(p.seat)}
@@ -216,9 +261,9 @@ export function PlaqueStrip({ g, room, you, lit, onOpen }: { g: GameJ; room: Roo
             className={`pchip${p.seat === turnSeat ? ' turn' : ''}${seat.out ? ' out' : seat.online ? '' : ' away'}`}
             style={{ ['--pc' as string]: PLAYER_COLORS[seat.color] }}
             onClick={onOpen}
-            aria-label={`${seat.name}: ${vp}/${p.target}, ${t('hud.cards', { n: p.cards })}`}
+            aria-label={`${seat.name}${seat.bot ? ` (${t('bot.tag')})` : ''}: ${vp}/${p.target}, ${t('hud.cards', { n: p.cards })}`}
           >
-            <Crest color={seat.color} size={24} inverse={p.seat === turnSeat} />
+            <SeatCrest seat={seat} size={24} inverse={p.seat === turnSeat} />
             <span className="pchip-col">
               <span className="pchip-vp">
                 <b>{vp}</b>
@@ -237,7 +282,7 @@ export function PlaqueStrip({ g, room, you, lit, onOpen }: { g: GameJ; room: Roo
 }
 
 /** The dice tray: the board's own picture draws the dice into the marked box; this adds the sum and the event. */
-export function Tray3D({ g }: { g: GameJ }) {
+export function DiceTray({ g }: { g: GameJ }) {
   const d = g.turn.dice;
   const say = d
     ? [`${d[0]} + ${d[1]} = ${d[0] + d[1]}`, g.turn.eventDie ? t(`die.${g.turn.eventDie}`) : ''].filter(Boolean).join(', ')
@@ -344,6 +389,17 @@ export function ImprovementsHud({
   );
 }
 
+/** One line of the log; a robot stands before what a computer player did. */
+export function LogLine({ e, room, ck }: { e: LogJ; room: RoomJ; ck: boolean }) {
+  const bot = typeof e.player === 'number' && room.seats[e.player]?.bot;
+  return (
+    <>
+      {bot && <Robot size={14} />}
+      {logText(e, room, ck)}
+    </>
+  );
+}
+
 /** The last few lines; the button above opens the whole log and the chat. */
 export function LogBrief({ g, room, chat, you, onOpen }: { g: GameJ; room: RoomJ; chat: ChatJ[]; you: number; onOpen: () => void }) {
   const lines = g.log.slice(-3);
@@ -352,7 +408,7 @@ export function LogBrief({ g, room, chat, you, onOpen }: { g: GameJ; room: RoomJ
     <button className="panel log-brief" data-tut="log" onClick={onOpen} aria-label={t('hud.openLog')}>
       {lines.map((e) => (
         <span key={e.id} className={e.player === you ? 'me' : ''}>
-          {logText(e, room, !!g.ck)}
+          <LogLine e={e} room={room} ck={!!g.ck} />
         </span>
       ))}
       {said && (
@@ -442,11 +498,9 @@ export function Icon({ d, size = 24, w = 2 }: { d: string; size?: number; w?: nu
 export const ICONS = {
   chat: 'M4 5 H20 V16 H11 L6 20 V16 H4 Z',
   book: 'M12 6 Q8 3.5 3.5 5 V18.5 Q8 17 12 19.5 Q16 17 20.5 18.5 V5 Q16 3.5 12 6 V19.5',
-  layout: 'M4 4 H11 V20 H4 Z M14.5 4 H20 V11 H14.5 Z M14.5 14.5 H20 V20 H14.5 Z',
-  menu: 'M4 7 H20 M4 12 H20 M4 17 H20',
   close: 'M6 6 L18 18 M18 6 L6 18',
   hat: 'M2.5 9 L12 4.5 L21.5 9 L12 13.5 Z M6.5 11 V16 Q12 20 17.5 16 V11 M21.5 9 V14.5',
   link: 'M10 14 L14 10 M8.5 11.5 L6 14 A3.5 3.5 0 0 0 11 19 L13.5 16.5 M15.5 12.5 L18 10 A3.5 3.5 0 0 0 13 5 L10.5 7.5',
   next: 'M9 6 L15 12 L9 18',
-  check: 'M5 12.5 L10 17.5 L19 7',
+  plus: 'M12 5 V19 M5 12 H19',
 };

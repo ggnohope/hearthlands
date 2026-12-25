@@ -29,12 +29,13 @@ export function Grip({ axis, dir, value, min, max, snapZero, onChange, onReset, 
     el.classList.add('dragging');
     const start = axis === 'x' ? e.clientX : e.clientY;
     const from = value();
+    const most = max(); // measured before the drag: the board shrinks under it
     let moved = false;
     let v = from;
     const move = (ev: PointerEvent) => {
       const d = (axis === 'x' ? ev.clientX : ev.clientY) - start;
       if (Math.abs(d) > 4) moved = true;
-      v = Math.round(Math.min(max(), Math.max(snapZero ? 0 : min, from + dir * d)));
+      v = Math.round(Math.min(most, Math.max(snapZero ? 0 : min, from + dir * d)));
       if (snapZero && v < snapZero) v = 0;
       else if (snapZero && v < min) v = min;
       onChange(v, false);
@@ -88,10 +89,8 @@ export function Tray({ ids, tab, panels, onTab }: { ids: PanelId[]; tab: PanelId
 }
 
 /** The customize-layout editor at the top of the phone drawer: pins and drawer order. */
-export function PhoneEditor({ pinned, unseen, drawer, present, onPins, onOrder, onReset, onDone }: {
+export function PhoneEditor({ pinned, drawer, present, onPins, onOrder, onReset, onDone }: {
   pinned: PinId[];
-  /** A pin this look has no use for (3D keeps the dice in their tray): it takes no place here, and stays for the 2D looks. */
-  unseen?: PinId;
   drawer: PanelId[];
   present: ReadonlySet<string>;
   onPins: (p: PinId[]) => void;
@@ -116,7 +115,7 @@ export function PhoneEditor({ pinned, unseen, drawer, present, onPins, onOrder, 
       <div className="pin-row" role="group" aria-label={t('lay.pin')}>
         {pins.map((p) => {
           const on = pinned.includes(p);
-          const full = !on && pinned.filter((x) => x !== unseen).length >= MAX_PINS;
+          const full = !on && pinned.length >= MAX_PINS;
           return (
             <button key={p} className="pin-toggle" aria-pressed={on} disabled={full} data-tip={full ? t('lay.pinsFull') : on ? t('lay.unpin') : t('lay.pin')}
               onClick={() => onPins(on ? pinned.filter((x) => x !== p) : [...pinned, p])}>

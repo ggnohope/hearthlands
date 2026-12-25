@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GameJ, LogJ, NoteJ } from '../../shared/types';
 import { t } from '../../shared/i18n';
 import { play } from '../../shared/sound';
-import { RES_COLORS, ResIcon } from '../../theme/art';
+import { RES_COLORS, ResIcon } from '../../art';
 
 /**
  * After a roll: the tiles with that number flash on the board, then each card they produced flies

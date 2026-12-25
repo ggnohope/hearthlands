@@ -1,19 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { startTier, useCan3D } from '../../board3d/quality';
+import { smooth3D, startTier } from '../../board3d/quality';
 import { reducedMotion } from '../game/RollFx';
 import dusk from './img/dusk.webp';
 import duskTall from './img/dusk-tall.webp';
 
 /**
  * The picture behind the title: the island at dusk. A still picture shows at once; where the device can, the same
- * scene is then drawn live over it (water, smoke, gulls, a slow sway). Without 3D the still stays.
+ * scene is then drawn live over it (water, smoke, gulls, a slow sway).
  */
 export default function Evening() {
-  const can = useCan3D();
   const holder = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState(false);
   useEffect(() => {
-    if (!can || reducedMotion()) return;
+    if (!smooth3D() || reducedMotion()) return;
     let gone = false,
       scene: { dispose(): void } | null = null;
     const el = document.createElement('canvas');
@@ -38,7 +37,7 @@ export default function Evening() {
       scene?.dispose();
       el.remove();
     };
-  }, [can]);
+  }, []);
   return (
     <div className={`home-scene${live ? ' live' : ''}`} ref={holder} aria-hidden="true">
       <picture>

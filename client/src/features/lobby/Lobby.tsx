@@ -1,34 +1,22 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Settings, StateMsg } from '../../shared/types';
-import { t, useLang } from '../../shared/i18n';
-import { kickPlayer, leaveRoom, send } from '../../shared/net';
+import { useState, type ReactNode } from 'react';
+import type { BotLevel, Settings, StateMsg } from '../../shared/types';
+import { t } from '../../shared/i18n';
+import { addBot, kickPlayer, leaveRoom, send, setBotLevel } from '../../shared/net';
 import { Prefs } from '../../shared/Prefs';
 import { useLayout } from '../../shared/useLayout';
-import { hexPoints, PLAYER_COLORS, terrainColor } from '../../theme/art';
-import LookChooser from '../../theme/LookChooser';
-import { preferredTheme, resolveTheme, setPreferredTheme } from '../../theme';
+import { PLAYER_COLORS } from '../../art';
 import { Modal } from '../game/Dialogs';
-import { Crest, Icon, ICONS } from '../game/Hud3D';
+import { Crest, Icon, ICONS, SeatCrest } from '../game/Hud';
 import RulesQuick from '../rules/RulesQuick';
 import Wordmark from '../home/Wordmark';
+import TableView from './TableView';
 import './lobby.css';
 
 const SCENARIOS = ['newShores', 'fourIslands', 'fogIslands', 'throughDesert', 'newWorld'];
 const TB_SCENARIOS = ['none', 'rivers', 'caravans', 'barbarianAttack'];
 
-function MapPreview({ hexes }: { hexes: [number, number, string][] }) {
-  const xs = hexes.map((h) => h[0]), ys = hexes.map((h) => h[1]);
-  const x0 = Math.min(...xs) - 1, y0 = Math.min(...ys) - 1.1;
-  const w = Math.max(...xs) + 1 - x0, h = Math.max(...ys) + 1.1 - y0;
-  return (
-    <svg className="map-preview" viewBox={`${x0} ${y0} ${w} ${h}`} role="img" aria-label={t('lobby.preview')}>
-      {hexes.map(([x, y, t], i) => (
-        <polygon key={i} points={hexPoints(0.95, x, y)} fill={terrainColor(t)} stroke={t === 'sea' ? 'none' : 'rgba(62,51,38,.25)'} strokeWidth={0.05} />
-      ))}
-    </svg>
-  );
-}
-
+const LEVELS: BotLevel[] = ['easy', 'normal'];
+const MAX_SEATS = 6;
 const EXPANSIONS: (keyof Settings)[] = ['seafarers', 'citiesKnights'];
 const VARIANTS: (keyof Settings)[] = ['fishermen', 'harbormaster', 'friendlyRobber', 'eventCards', 'specialBuild'];
 
@@ -36,7 +24,6 @@ const VARIANTS: (keyof Settings)[] = ['fishermen', 'harbormaster', 'friendlyRobb
 type Sheet = 'sea' | 'tb' | 'variants' | 'time' | 'target' | 'all';
 
 export default function Lobby({ state }: { state: StateMsg }) {
-  const lang = useLang();
   const small = useLayout() !== 'desk';
   const { room, you } = state;
   const isHost = room.host === you;
@@ -48,18 +35,6 @@ export default function Lobby({ state }: { state: StateMsg }) {
   const link = `${location.origin}/?room=${room.code}`;
 
   const update = (patch: Partial<Settings>) => send({ t: 'settings', settings: { ...s, ...patch } });
-  const pickTheme = (id: string) => {
-    setPreferredTheme(id);
-    update({ theme: id });
-  };
-
-  // A new room has no look yet: the host's last pick (3D the first time) becomes the table's, so everyone sees the same.
-  const seeded = useRef('');
-  useEffect(() => {
-    if (!isHost || s.theme || seeded.current === room.code) return;
-    seeded.current = room.code;
-    update({ theme: preferredTheme().id });
-  });
 
   const copy = async () => {
     try {
@@ -71,7 +46,6 @@ export default function Lobby({ state }: { state: StateMsg }) {
     }
   };
 
-  const look = resolveTheme(s.theme || preferredTheme().id);
   const usedColors = new Set(room.seats.map((x) => x.color));
   const vp = s.vpTarget || s.defaultTarget || 10;
   const base = !s.seafarers && !s.citiesKnights;
@@ -100,12 +74,9 @@ export default function Lobby({ state }: { state: StateMsg }) {
       </span>
     </label>
   );
-  const preview = room.preview && (
-    <figure className="preview-box">
-      <MapPreview hexes={room.preview} />
-      <figcaption>{t('lobby.preview')}</figcaption>
-    </figure>
-  );
+  // The sheet covers the table, so a sheet that changes the map shows it again.
+  const showsMap = sheet === 'sea' || (sheet === 'tb' && tb !== 'none') || (sheet === 'all' && s.seafarers);
+  const preview = room.preview && <TableView board={room.preview} />;
   const groups: Record<Exclude<Sheet, 'all'>, { title: string; value: string; body: ReactNode }> = {
     sea: {
       title: t('lobby.scenario'),
@@ -122,7 +93,7 @@ export default function Lobby({ state }: { state: StateMsg }) {
       value: t(`tb.${tb}`),
       body: base ? (
         <>
-          {tb !== 'none' && preview}
+          {tb !== 'none' && sheet === 'tb' && preview}
           <div className="scenarios" role="radiogroup">{TB_SCENARIOS.map((id) => choice('tb', id, tb === id, 'tb', () => update({ tbScenario: id })))}</div>
         </>
       ) : <p className="hint">{t('lobby.tbOnlyBase')}</p>,
@@ -207,12 +178,18 @@ export default function Lobby({ state }: { state: StateMsg }) {
       })}
     </div>
   );
-  const tags = (i: number) => [i === you && t('lobby.you'), i === room.host && t('lobby.host')].filter(Boolean).join(', ');
+  const bot = (i: number) => room.seats[i]?.bot;
+  const tags = (i: number) => [i === you && t('lobby.you'), i === room.host && t('lobby.host'), bot(i) && t(`bot.as.${bot(i)}`)].filter(Boolean).join(', ');
+  const canAdd = isHost && room.seats.length < MAX_SEATS;
+  const levels = (i: number) => (
+    <span className="bot-level" role="group" aria-label={t('bot.levelOf', { p: room.seats[i].name })}>
+      {LEVELS.map((l) => <button key={l} aria-pressed={bot(i) === l} onClick={() => setBotLevel(i, l)}>{t(`bot.${l}`)}</button>)}
+    </span>
+  );
   const start = isHost ? (
     <button className="primary big" disabled={room.seats.length < 2} onClick={() => send({ t: 'start' })}>{t('lobby.start')}</button>
   ) : <p className="lobby-wait" role="status">{t('lobby.waitHost')}</p>;
   const need = isHost && room.seats.length < 2 && <p className="lobby-need">{t('lobby.needPlayers')}</p>;
-  const lookName = `${look.dim === '3d' ? '3D' : '2D'}, ${look.name[lang]}`;
 
   return (
     <div className={`lobby${small ? ' small' : ''}`}>
@@ -237,34 +214,40 @@ export default function Lobby({ state }: { state: StateMsg }) {
           {room.seats.map((seat, i) => (
             <li key={i}>
               <button className={seat.online ? '' : 'away'} disabled={i !== you && !isHost} onClick={() => setSeatOpen(i)} aria-label={[seat.name, tags(i)].filter(Boolean).join(', ')}>
-                <Crest color={seat.color} size={24} /><span>{seat.name}</span>
+                <SeatCrest seat={seat} size={24} /><span>{seat.name}</span>
               </button>
             </li>
           ))}
+          {canAdd && <li><button className="add-bot" onClick={addBot}><Icon d={ICONS.plus} size={20} w={2.6} /><span>{t('bot.addShort')}</span></button></li>}
         </ul>
       ) : (
         <section className="room-card" aria-label={t('lobby.room')}>
           <p className="room-label">{t('home.code')}</p>
           <p className="room-code" translate="no">{room.code}</p>
           <button className="invite" onClick={copy}><Icon d={ICONS.link} size={22} />{copied ? t('lobby.copied') : t('lobby.copyLink')}</button>
-          <h2>{t('lobby.players')} <small>{room.seats.length}/6</small></h2>
+          <h2>{t('lobby.players')} <small>{room.seats.length}/{MAX_SEATS}</small></h2>
           <ul className="seats">
             {room.seats.map((seat, i) => (
               <li key={i} className={seat.online ? '' : 'away'}>
-                <Crest color={seat.color} size={28} />
+                <SeatCrest seat={seat} size={28} />
                 <b>{seat.name}</b>
-                <em>{tags(i)}</em>
-                {isHost && i !== you && (
+                {isHost && seat.bot ? levels(i) : <em>{tags(i)}</em>}
+                {isHost && seat.bot && (
+                  <button className="bot-remove" onClick={() => kickPlayer(i)} aria-label={t('bot.removeOf', { p: seat.name })} data-tip={t('bot.remove')}>
+                    <Icon d={ICONS.close} size={18} w={2.6} />
+                  </button>
+                )}
+                {isHost && i !== you && !seat.bot && (
                   <button className="seat-kick" onClick={() => kickPlayer(i)} aria-label={t('ui.kickOf', { p: seat.name })}>{t('ui.kick')}</button>
                 )}
               </li>
             ))}
+            {canAdd && <li className="add"><button className="add-bot" onClick={addBot}><Icon d={ICONS.plus} w={2.6} />{t('bot.add')}</button></li>}
           </ul>
           <h2>{t('lobby.colorYours')}</h2>
           {colours}
           {room.seats.length >= 5 && <p className="hint">{t('lobby.big')}</p>}
           <div className="lobby-foot">
-            <p className="lobby-look"><span>{t('look.kind')}</span><b>{lookName}</b></p>
             {need}
             <div className="lobby-actions">
               <button onClick={leaveRoom}>{t('lobby.leave')}</button>
@@ -276,10 +259,10 @@ export default function Lobby({ state }: { state: StateMsg }) {
 
       <section className="lobby-set">
         <div>
-          <h2 className="lobby-title">{t('look.title')}</h2>
-          <p className="lobby-note">{t(isHost ? 'look.note' : 'look.guest')}</p>
+          <h2 className="lobby-title">{t('lobby.table')}</h2>
+          <p className="lobby-note">{t('lobby.tableNote')}</p>
         </div>
-        <LookChooser value={look.id} disabled={!isHost} onPick={pickTheme} />
+        {room.preview && <TableView board={room.preview} paused={showsMap} />}
         {small ? (
           <>
             {summary('all', t('lobby.everything'), everything)}
@@ -299,7 +282,7 @@ export default function Lobby({ state }: { state: StateMsg }) {
 
       {small && (
         <div className="lobby-sticky">
-          <span><small>{t('look.kind')}</small><b>{need || lookName}</b></span>
+          <span>{need || <><small>{t('lobby.players')}</small><b>{room.seats.length}/{MAX_SEATS}</b></>}</span>
           {start}
         </div>
       )}
@@ -316,15 +299,36 @@ export default function Lobby({ state }: { state: StateMsg }) {
           <div className="modal-actions"><button className="primary" onClick={() => setSheet(null)}>{t('ui.close')}</button></div>
         </Modal>
       )}
-      {seatOpen !== null && room.seats[seatOpen] && (
-        <Modal title={seatOpen === you ? t('lobby.colorYours') : room.seats[seatOpen].name} onClose={() => setSeatOpen(null)}>
-          {seatOpen === you ? colours : <p>{t('ui.kickOf', { p: room.seats[seatOpen].name })}?</p>}
+      {seatOpen !== null && room.seats[seatOpen] && (seatOpen === you ? (
+        <Modal title={t('lobby.colorYours')} onClose={() => setSeatOpen(null)}>
+          {colours}
+          <div className="modal-actions"><button onClick={() => setSeatOpen(null)}>{t('ui.close')}</button></div>
+        </Modal>
+      ) : bot(seatOpen) ? (
+        <Modal title={room.seats[seatOpen].name} mark={<SeatCrest seat={room.seats[seatOpen]} size={40} />} onClose={() => setSeatOpen(null)} className="lobby-sheet bot-sheet">
+          <p>{t('bot.player')}</p>
+          <div className="scenarios" role="radiogroup" aria-label={t('bot.level')}>
+            {LEVELS.map((l) => (
+              <label key={l} className={`option${bot(seatOpen) === l ? ' on' : ''}`}>
+                <input type="radio" name="level" checked={bot(seatOpen) === l} onChange={() => setBotLevel(seatOpen, l)} />
+                <span className="option-text"><b>{t(`bot.${l}`)}</b><small>{t(`bot.${l}.d`)}</small></span>
+              </label>
+            ))}
+          </div>
           <div className="modal-actions">
-            <button onClick={() => setSeatOpen(null)}>{t(seatOpen === you ? 'ui.close' : 'act.cancel')}</button>
-            {seatOpen !== you && <button className="primary" onClick={() => { kickPlayer(seatOpen); setSeatOpen(null); }}>{t('ui.kick')}</button>}
+            <button onClick={() => { kickPlayer(seatOpen); setSeatOpen(null); }}>{t('bot.remove')}</button>
+            <button className="primary" onClick={() => setSeatOpen(null)}>{t('act.done')}</button>
           </div>
         </Modal>
-      )}
+      ) : (
+        <Modal title={room.seats[seatOpen].name} onClose={() => setSeatOpen(null)}>
+          <p>{t('ui.kickOf', { p: room.seats[seatOpen].name })}?</p>
+          <div className="modal-actions">
+            <button onClick={() => setSeatOpen(null)}>{t('act.cancel')}</button>
+            <button className="primary" onClick={() => { kickPlayer(seatOpen); setSeatOpen(null); }}>{t('ui.kick')}</button>
+          </div>
+        </Modal>
+      ))}
       {rules && <RulesQuick settings={s} players={room.seats.length} onClose={() => setRules(false)} />}
     </div>
   );

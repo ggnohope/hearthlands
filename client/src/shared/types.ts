@@ -16,8 +16,6 @@ export interface Settings {
   taskTimeout: number;
   /** Seconds a trade offer stays open; 0 = no limit. */
   offerTimeout?: number;
-  /** Theme id the host picked for the table; empty means the default look. */
-  theme?: string;
   target?: number;
   defaultTarget?: number;
 }
@@ -208,7 +206,16 @@ export interface GameJ {
   legal?: LegalJ;
 }
 
-export interface SeatJ { name: string; color: string; online: boolean; /** Taken out of the game by the host; the server plays the seat. */ out?: boolean }
+export type BotLevel = 'easy' | 'normal';
+export interface SeatJ {
+  name: string;
+  color: string;
+  online: boolean;
+  /** Taken out of the game by the host; the server plays the seat. */
+  out?: boolean;
+  /** A computer player, and how well it plays; absent for a person. */
+  bot?: BotLevel;
+}
 export interface RoomJ {
   code: string;
   host: number;
@@ -218,7 +225,8 @@ export interface RoomJ {
   timers?: Record<string, number>;
   /** Milliseconds left on each open trade offer, by offer id (absent when offers have no limit). */
   offerTimers?: Record<string, number>;
-  preview?: [number, number, string][];
+  /** Before the start: a sample board for the chosen options. */
+  preview?: BoardJ;
 }
 export interface ChatJ { id: number; seat: number; text: string }
 export interface Txt { vi: string; en: string }

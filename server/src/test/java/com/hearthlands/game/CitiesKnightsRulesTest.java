@@ -243,6 +243,10 @@ class CitiesKnightsRulesTest {
         g.act(0, Map.of("type", "progress", "card", "deserter", "player", 1));
         g.act(1, Map.of("type", "removeKnight", "vertex", mid));
         assertEquals(1, g.activeTask(0, "placeKnight").num("level"));
+        // The knight sleeps, but the choice itself is open: the page must be told so, or nobody can make it.
+        Map<?, ?> sent = (Map<?, ?>) ((java.util.List<?>) GameView.view(g, 0).get("pending")).get(0);
+        assertEquals("placeKnight", sent.get("type"));
+        assertEquals(true, sent.get("active"));
         g.act(0, Map.of("type", "placeKnight", "vertex", a));
         assertEquals(1, g.kLevel[a]);
         assertFalse(g.kActive[a]);

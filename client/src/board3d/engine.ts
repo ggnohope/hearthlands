@@ -1,5 +1,5 @@
 import type { GameJ } from '../shared/types';
-import type { Targets } from '../features/game/Board';
+import type { Targets } from './types';
 import { DAY, clampPitch, fit, ground, orbitCam, turned, YAW_HOME, PITCH, type Frame, type Orbit } from './camera';
 import { WATER_Y } from './coast';
 import { Dice, TRAY_ROOM } from './dice';
@@ -54,6 +54,7 @@ export class Engine {
   private dice: Dice;
   private v: View | null = null;
   private boardKey = '';
+  private tables = 0;
   private cur: Orbit = { yaw: YAW_HOME, pitch: PITCH.home, dist: 20, x: 0, z: 0 };
   private goal: Orbit = { ...this.cur };
   /** How far the player zoomed in from the distance at which everything fits. */
@@ -76,6 +77,8 @@ export class Engine {
   private dead = false;
   private settled = false;
   ready = false;
+  /** Draws nothing new for now. */
+  paused = false;
   /** Called after every drawn frame, to move what the page lays over the board. */
   onDraw: () => void = () => {};
   /** Where the dice tray goes, in CSS pixels from the canvas's top left corner; null hides it. */
@@ -132,6 +135,11 @@ export class Engine {
 
   // ------------------------------------------------------------------ state
 
+  /** The next state is another table, even if its map has the same outline as this one. */
+  clear() {
+    this.boardKey = '';
+  }
+
   set(v: View) {
     const now = performance.now(),
       b = v.g.board,
@@ -139,6 +147,8 @@ export class Engine {
       key = `${b.hexes.length}/${b.vertices.length}/${b.harbors.map((h) => h.edge + h.type).join()}/${b.hexes[0]?.x}/${(b.rivers ?? []).join()}/${b.hexes.map((h) => (h.t === 'sea' ? '.' : h.t === 'fog' ? '' : h.t[0])).join('').length}`;
     if (!this.world || key !== this.boardKey) {
       this.boardKey = key;
+      this.tables++;
+      this.world?.dispose();
       const many = b.hexes.filter((h) => h.t === 'sea').length > 26;
       this.world = new World(this.R, b, TIERS[this.tier].lite, { grid: many ? 0.2 : 0 });
       this.goal = { yaw: YAW_HOME, pitch: PITCH.home, dist: 20, x: this.world.mid.x, z: this.world.mid.z };
@@ -382,7 +392,7 @@ export class Engine {
   private tick = (now: number) => {
     if (this.dead) return;
     this.raf = requestAnimationFrame(this.tick);
-    if (document.hidden || !this.world || !this.v) return;
+    if (document.hidden || this.paused || !this.world || !this.v) return;
     const dt = now - this.last,
       moving = !same(this.cur, this.goal);
     if (moving) {
@@ -456,7 +466,7 @@ export class Engine {
     const flash = v.flash ? this.flash(now, decals) : [];
     this.dust(now, decals, yaw);
     return {
-      key: `${this.boardKey}|${w.version}|${this.cur.pitch.toFixed(2)}|${this.cur.yaw.toFixed(2)}|${size}`,
+      key: `${this.tables}|${w.version}|${this.cur.pitch.toFixed(2)}|${this.cur.yaw.toFixed(2)}|${size}`,
       solids: [...w.terrainItems(conquered), ...fur.items, ...w.pieceItems(yaw, now)],
       movers,
       ghosts: [...w.fogGhosts(now), ...this.ghosts(yaw, now)],
