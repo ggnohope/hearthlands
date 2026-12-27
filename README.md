@@ -1,5 +1,7 @@
 # Hearthlands
 
+![An island of villages at sunset, with the word Hearthlands above it](docs/gallery/evening-island.jpg)
+
 A village-building island game you play online with friends in the browser (2–6 players), with **computer
 players** for the seats nobody takes. The rules follow the classic Catan-style base game and its expansions;
 the name and all artwork are original. The table is in 3D, a hand-painted wooden island you can turn and
@@ -10,6 +12,23 @@ documents every mode in full.
   rules, so clients cannot cheat.
 - **Frontend:** React + TypeScript + Vite, the board drawn with the project's own small WebGL2 renderer (no 3D
   library), in Vietnamese and English.
+
+## Gallery
+
+All pictures are taken in the game itself, drawn by its own renderer.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/gallery/rivers.jpg" alt="A river under a bridge, between wheat fields and towers"><br><sub>Rivers: bridges across the wheat</sub></td>
+    <td width="50%"><img src="docs/gallery/caravans.jpg" alt="An island seen from low above the sea, an oasis in its middle"><br><sub>Caravans: camels leave the oasis</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/gallery/knights-and-islands.jpg" alt="Several islands with domes, castles and forests"><br><sub>Knights & barbarians on the islands</sub></td>
+    <td width="50%"><img src="docs/gallery/six-players.jpg" alt="A large island with the villages of six players"><br><sub>A table for six</sub></td>
+  </tr>
+</table>
+
+![The game screen: players on the left, the board in the middle, cards below](docs/gallery/game-screen.jpg)
 
 ## Quick start (only JDK 21+ needed)
 
